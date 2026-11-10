@@ -52,8 +52,8 @@ def test_switch_window_session_name_scope(conf, populated):
 
 
 def test_preselects_last_window_when_tmux_visible(conf, populated, wm):
-    populated._handle_last_win('@1')
-    populated._handle_last_win('@0')
+    populated._handle_last_win('@1', '$0')
+    populated._handle_last_win('@0', '$0')
     rft = make_rft(conf, populated, wm)
     asyncio.run(rft.switch_window())
     assert select_call(rft)[1] == 1  # main:1:logs
@@ -62,8 +62,8 @@ def test_preselects_last_window_when_tmux_visible(conf, populated, wm):
 
 def test_preselects_current_window_when_tmux_not_visible(conf, populated, wm):
     wm.is_tmux_win_visible.return_value = False
-    populated._handle_last_win('@1')
-    populated._handle_last_win('@0')
+    populated._handle_last_win('@1', '$0')
+    populated._handle_last_win('@0', '$0')
     rft = make_rft(conf, populated, wm)
     asyncio.run(rft.switch_window())
     assert select_call(rft)[1] == 0  # main:0:shell

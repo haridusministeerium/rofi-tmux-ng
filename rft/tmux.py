@@ -200,7 +200,7 @@ class Tmux(object):
 
             if self.client and self.client['name'] == client_id:
                 if (session := self.get_session(session_id)):  # TODO: likely null e.g. when launching new session, meaning state lags when new session is created
-                    self._handle_last_win(session['active_window_id'])
+                    self._handle_last_win(session['active_window_id'], session['id'])
                     self._handle_last_sess(session['id'])
         else:
             # likely new client, gotta add:
@@ -236,7 +236,7 @@ class Tmux(object):
         # only record history for the session our main client is looking at; this event
         # fires for active window changes in _any_ session, e.g. by scripts or other clients:
         if self.client and self.client['active_session_id'] == session_id:
-            self._handle_last_win(window_id)
+            self._handle_last_win(window_id, session_id)
         # note this window query is to make sure we have latest index info:
         # await self.send_tmux_command(LIST_SESSIONS_CMD.format(session_id))
         await self._register_windows()  # just get all windows, should be nonexistent overhead
@@ -293,20 +293,25 @@ class Tmux(object):
         await self._register_sessions()
 
 
-    # TODO: what if window part of ignored_sessions?
-    def _handle_last_win(self, window_id):
-        # print(f'pre-add Q: {self._last_window}')
+    def _is_ignored_session(self, session_id) -> bool:
+        session = self.get_session(session_id)
+        return session is not None and session['name'] in self._conf['ignored_sessions']
+
+
+    # windows & sessions of ignored_sessions are kept out of history, as they're
+    # never offered in the menus; recording them would only push out entries that are
+    def _handle_last_win(self, window_id, session_id):
+        if self._is_ignored_session(session_id):
+            return
         if not self._last_window or self._last_window[-1] != window_id:
             self._last_window.extend([window_id])
-        # print(f'post-add Q: {self._last_window}')
 
 
-    # TODO: what if ignored_session?
     def _handle_last_sess(self, session_id):
-        # print(f'pre-add Q: {self._last_session}')
+        if self._is_ignored_session(session_id):
+            return
         if not self._last_session or self._last_session[-1] != session_id:
             self._last_session.extend([session_id])
-        # print(f'post-add Q: {self._last_session}')
 
 
     async def init(self):
@@ -344,7 +349,7 @@ class Tmux(object):
     def _init_last_window_session(self):
         if (session := self.get_current_session()):
             self._handle_last_sess(session['id'])
-            self._handle_last_win(session['active_window_id'])
+            self._handle_last_win(session['active_window_id'], session['id'])
 
 
     async def run_tmux_cc(self):

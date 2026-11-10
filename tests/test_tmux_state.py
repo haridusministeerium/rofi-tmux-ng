@@ -87,7 +87,7 @@ def test_current_session_none_without_client(tmux):
 
 def test_last_window_and_session_are_the_previous_ones(populated):
     for w in ['@0', '@1', '@1', '@2']:  # repeats are de-duplicated
-        populated._handle_last_win(w)
+        populated._handle_last_win(w, populated.get_window(w)['session_id'])
     for s in ['$0', '$1']:
         populated._handle_last_sess(s)
     assert populated.get_last_window()['id'] == '@1'
@@ -95,8 +95,8 @@ def test_last_window_and_session_are_the_previous_ones(populated):
 
 
 def test_state_roundtrip(populated, conf):
-    populated._handle_last_win('@0')
-    populated._handle_last_win('@2')
+    populated._handle_last_win('@0', '$0')
+    populated._handle_last_win('@2', '$1')
     populated._handle_last_sess('$1')
     state = populated.get_state()
     assert state == {'last_window': ['@0', '@2'], 'last_session': ['$1']}
@@ -157,3 +157,12 @@ def test_window_change_in_other_session_not_recorded_in_history(populated):
     asyncio.run(go())
     assert populated.get_session('$1')['active_window_id'] == '@2'  # state still tracked
     assert list(populated._last_window) == []
+
+
+def test_ignored_sessions_kept_out_of_history(populated, conf):
+    conf['ignored_sessions'] = ['work']
+    populated._handle_last_win('@0', '$0')
+    populated._handle_last_win('@2', '$1')
+    populated._handle_last_sess('$0')
+    populated._handle_last_sess('$1')
+    assert populated.get_state() == {'last_window': ['@0'], 'last_session': ['$0']}
