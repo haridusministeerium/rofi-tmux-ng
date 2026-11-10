@@ -1,0 +1,48 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+`rft` (rofi-tmux-ng) switches or kills tmux sessions and windows through rofi, with optional i3wm integration. It is a fork of viniarck/rofi-tmux. The architecture is different: the fork no longer uses `libtmux` and instead runs a long-lived **daemon** that keeps tmux state in memory through a tmux control-mode (`tmux -C`) client. A thin **client** CLI sends commands to that daemon.
+
+## Commands
+
+There is no test suite or linter config in the repo. Python >= 3.11 is required (the code uses `match`, `asyncio.TaskGroup`, `except*`).
+
+```sh
+pip install -e .            # dev install; provides rft, rofi-tmux, rft-daemon entry points
+rft-daemon --debug          # run daemon in foreground (needs a running tmux server, and i3 unless wm != "i3")
+rft --debug sw --global_scope false   # client: ss | ks | sw | kw | v
+killall -s SIGUSR1 rft-daemon         # signal-triggered window switch (SIGUSR2 = session switch)
+python -m build             # build sdist/wheel
+make -C docs html           # Sphinx docs (deps in docs/requirements.txt)
+```
+
+Releases are automated. On pushes to `master`, Drone (`.drone.yml`) runs `zest.releaser fullrelease`, which bumps `rft/version.py`, updates `CHANGELOG.md` and tags the release. The tag then triggers the build, the GitHub release and the PyPI publish. Don't hand-edit the version or changelog headings. `.github/workflows/build-release.yml` delegates to an external shared workflow.
+
+## Architecture
+
+**Request flow:** `rft <cmd>` (`rft/bin/main_client.py` → `client.Client`) opens the unix socket at `config['socket_path']`, writes one plaintext line (e.g. `sw 1 <session_name>`), and closes the socket. The client gets no response. `daemon.Daemon.handle_client` parses the line with a `match` statement and calls `RFT` methods. To add a command, update both sides: the click command in `main_client.py` and the `match` case in `daemon.py`.
+
+**Daemon (`daemon.py`):** this is a single-instance process (`tendo.singleton`). One `asyncio.TaskGroup` runs these tasks concurrently:
+- `Tmux.run_tmux_cc()`: the control-mode subprocess and its stdout parser
+- `i3WM.start()`: the i3ipc event loop, only when `wm == "i3"`
+- the unix socket server
+- signal handlers from `sw_signals` / `ss_signals` that spawn `switch_window` / `switch_session`
+
+Raise `TerminateTaskGroup(exit_code, store_state)` (`exceptions.py`) to shut the daemon down. If `store_state=True`, the last-window and last-session history is persisted to `state_f_path`.
+
+**Tmux state (`tmux.py`):** the core of the project.
+- Queries go out as tmux commands over the control client's stdin. Each one uses a `-F` format that prefixes every line with a marker such as `!list-sessions` followed by a JSON object.
+- `process_tmux_cc` reads stdout. It collects lines between `%begin`/`%end` and dispatches them to `_block_cmd_to_processor`, keyed by the `!marker`.
+- Async notifications (`%session-window-changed`, `%unlinked-window-add`, `%sessions-changed`, ...) go to `_single_cmd_to_processor`. Many of these handlers just re-run `list-windows`/`list-sessions` to stay in sync.
+- Commands are fire-and-forget. State updates arrive asynchronously, which is why `init()` and `Daemon.main` contain small `sleep`s.
+- Window and session names are interpolated raw into the JSON format strings, so names containing quotes can break `json.loads`.
+- `self.client` is the "main" tmux client: the first non-control-mode client. `_last_window` / `_last_session` are `deque(maxlen=2)` histories that drive rofi's preselection.
+
+**RFT (`rft.py`):** this layer builds rofi menus (`python-rofi`) from `Tmux` getters, picks the preselected entry from the history and the WM visibility check, then calls `Tmux` switch/kill methods. Tmuxinator code and `kill_session` are leftovers from the libtmux era and don't work (they reference `self._libts`, `libtmux`, `self._cache`).
+
+**Window manager (`window_manager.py`, `i3wm.py`):** the `WindowManager` ABC defines `focus_tmux_window` and `is_tmux_win_visible`. The i3 implementation finds the terminal window by matching its title against `tmux_title_rgx`, where `{session}` and `{window}` are placeholders. To support another WM, add a subclass and wire it up in `Daemon.__init__`.
+
+**Config and state (`common.py`):** config is read from `$XDG_CONFIG_HOME/rofi-tmux/config.json` and merged over the defaults in `load_config()`. The defaults list is the authoritative set of keys; docs are in `docs/configuration.rst`. Persisted state is only loaded if it was written within `TIME_DIFF_DELTA_THRESHOLD_S` (10s) and matches `STATE_VER`. Bump `STATE_VER` whenever the persisted structure changes.
