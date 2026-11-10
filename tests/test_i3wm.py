@@ -57,3 +57,20 @@ def test_shutdown_terminates(conf, tmux, change, store_state):
         i3WM(conf, tmux).on_shutdown(None, SimpleNamespace(change=change))
     assert exc.value.exit_code == 5
     assert exc.value.store_state is store_state
+
+
+@pytest.mark.parametrize('title_rgx, expected_lookup', [
+    ('^{session} / {window}', None),  # can't build regex, no lookup
+    ('^{session}', '^main'),
+])
+def test_unknown_active_window(conf, populated, title_rgx, expected_lookup):
+    conf['tmux_title_rgx'] = title_rgx
+    session = populated.get_session('$0')
+    session['active_window_id'] = '@99'
+    tree = fake_tree('con')
+    win = i3WM(conf, populated)._find_tmux_window(session, tree)
+    if expected_lookup is None:
+        assert win is None
+        tree.find_named.assert_not_called()
+    else:
+        tree.find_named.assert_called_once_with(expected_lookup)

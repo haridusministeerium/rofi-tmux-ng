@@ -123,8 +123,15 @@ class i3WM(WindowManager):
 
         """
         session_name = escape(session['name'])
-        win = self._tmux.get_window(session['active_window_id'])
-        window_name = escape(win['name'])
+        if (win := self._tmux.get_window(session['active_window_id'])):
+            window_name = escape(win['name'])
+        elif '{window}' in self._conf['tmux_title_rgx']:
+            # e.g. state still catching up w/ a just-created session
+            self.logger.debug('window [{}] of session [{}] not known, cannot build title regex'
+                    .format(session['active_window_id'], session['name']))
+            return None
+        else:
+            window_name = ''
         rgx = self._conf['tmux_title_rgx'].format_map(defaultdict(str,
                 session = session_name,
                 window = window_name
