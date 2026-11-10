@@ -1,6 +1,9 @@
 import os
 import json
+import logging
 from datetime import datetime
+
+logger = logging.getLogger(__name__)
 
 STATE_VER = 1  # bump this whenever persisted state data structure changes
 TIME_DIFF_DELTA_THRESHOLD_S = 10
@@ -83,10 +86,15 @@ def _read_dict_from_file(file_loc) -> dict:
 
     try:
         with open(file_loc, 'r') as f:
-            return json.load(f)
+            data = json.load(f)
     except Exception as e:
-        print(f'error trying to read file {file_loc}')
+        logger.error(f'error trying to read file {file_loc}: {e}')
         return {}
+
+    if not isinstance(data, dict):
+        logger.error(f'expected a json object in {file_loc}, ignoring it')
+        return {}
+    return data
 
 
 def _unix_time_now() -> int:

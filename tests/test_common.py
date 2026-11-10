@@ -29,9 +29,11 @@ def test_config_file_overrides_defaults(conf_dir):
     assert conf['tmux_title_rgx'] == '{session}'
 
 
-def test_invalid_config_file_is_ignored(conf_dir):
-    (conf_dir / 'config.json').write_text('{not json')
+@pytest.mark.parametrize('content', ['{not json', '["a list"]'])
+def test_invalid_config_file_is_ignored_and_logged(conf_dir, caplog, content):
+    (conf_dir / 'config.json').write_text(content)
     assert common.load_config()['wm'] == 'i3'
+    assert 'config.json' in caplog.text
 
 
 def _write_conf_with_state_path(conf_dir, tmp_path):
