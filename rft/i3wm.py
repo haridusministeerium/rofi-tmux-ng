@@ -5,16 +5,20 @@ from .window_manager import WindowManager
 from .exceptions import TerminateTaskGroup
 import asyncio
 import i3ipc
-from i3ipc.aio import Connection
+from i3ipc.aio import Con, Connection
 import logging
 from re import escape
+from typing import TYPE_CHECKING, Any, NoReturn, Sequence
 
-xprop_hidden_win_flag = b'_NET_WM_STATE_HIDDEN'
+if TYPE_CHECKING:
+    from .tmux import Session, Tmux
+
+xprop_hidden_win_flag: bytes = b'_NET_WM_STATE_HIDDEN'
 
 class i3WM(WindowManager):
     """Abstraction to handle i3wm"""
 
-    def __init__(self, conf, tmux) -> None:
+    def __init__(self, conf: dict[str, Any], tmux: 'Tmux') -> None:
         """Constructor
 
         """
@@ -23,13 +27,13 @@ class i3WM(WindowManager):
         self.logger = logging.getLogger(__name__)
         super(i3WM, self).__init__()
 
-    async def start(self):
-        self._i3 = await Connection().connect()
+    async def start(self) -> None:
+        self._i3: Connection = await Connection().connect()
         self._i3.on('shutdown', self.on_shutdown)
         await self._i3.main()
 
 
-    async def focus_tmux_window(self, session) -> None:
+    async def focus_tmux_window(self, session: 'Session | None') -> None:
         """Focuses window where given tmux session is running in
 
         :session: tmux session whose window to focus
@@ -44,7 +48,7 @@ class i3WM(WindowManager):
             self.logger.debug('i3 focusing window running tmux session [{}]'.format(session['name']))
             await tmux_win.command('focus')
 
-    async def is_tmux_win_visible(self, session) -> bool:
+    async def is_tmux_win_visible(self, session: 'Session | None') -> bool:
         """Verifies if window where given tmux session is running in is visible
 
         :session: tmux session whose visibility to check
@@ -60,7 +64,7 @@ class i3WM(WindowManager):
         return False
 
 
-    async def _is_win_visible(self, i3_win, tree) -> bool:
+    async def _is_win_visible(self, i3_win: Con, tree: Con) -> bool:
         """Verify if given i3ipc.Con housing our tmux session is visible on our
         screen(s).
 
@@ -84,17 +88,17 @@ class i3WM(WindowManager):
             return is_win_on_any_visible_ws   # TODO: always true here, is this what we want?
 
 
-    def _is_tmux_win_on_current_ws(self, i3_win, tree) -> bool:
+    def _is_tmux_win_on_current_ws(self, i3_win: Con, tree: Con) -> bool:
         """Verifies if tmux is in the current (ie focused) i3 workspace
 
         :i3_win: i3ipc.Con housing our tmux session
 
         """
         i3_ws = i3_win.workspace()
-        return i3_ws and i3_ws.id == tree.find_focused().workspace().id
+        return i3_ws is not None and i3_ws.id == tree.find_focused().workspace().id
 
 
-    async def _is_win_on_any_visible_ws(self, i3_win, tree) -> bool:
+    async def _is_win_on_any_visible_ws(self, i3_win: Con, tree: Con) -> bool:
         """Verifies if i3 win is on a ws that's on an active output, i.e.
         on a currently visible workspace
 
@@ -114,7 +118,7 @@ class i3WM(WindowManager):
         return False
 
 
-    def _find_tmux_window(self, session, tree) -> i3ipc.Con:
+    def _find_tmux_window(self, session: 'Session', tree: Con) -> Con | None:
         """Finds and returns i3 Container instance housing tmux window that's
         currently attached to provided session.
 
@@ -151,14 +155,14 @@ class i3WM(WindowManager):
         return None
 
 
-    def on_shutdown(self, i3conn, e):
+    def on_shutdown(self, i3conn: Connection, e: i3ipc.ShutdownEvent) -> NoReturn:
         self.logger.info(f'on_shutdown() invoked with e.change = {e.change}, terminating...')
         raise TerminateTaskGroup(5, store_state=e.change == 'restart')
 
 
 # check_output for asyncio.
 # from https://stackoverflow.com/a/70120267/1803648
-async def check_output(args, **kwargs) -> bytes:
+async def check_output(args: Sequence[str], **kwargs: Any) -> bytes:
     p = await asyncio.create_subprocess_exec(
         *args,
         stdout=asyncio.subprocess.PIPE,

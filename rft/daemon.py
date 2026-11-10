@@ -9,12 +9,16 @@ import logging
 import sys
 import asyncio
 import signal
+from typing import TYPE_CHECKING, Awaitable, NoReturn
 from tendo import singleton
+
+if TYPE_CHECKING:
+    from .i3wm import i3WM
 
 
 class Daemon(object):
 
-    def __init__(self, debug=False):
+    def __init__(self, debug: bool = False) -> None:
         """Initialize ."""
 
         self.lock = singleton.SingleInstance()
@@ -27,17 +31,17 @@ class Daemon(object):
         self.tmux = Tmux(self._config)
         if self._config.get('wm') == 'i3':
             from .i3wm import i3WM
-            self.wm = i3WM(self._config, self.tmux)
+            self.wm: i3WM | None = i3WM(self._config, self.tmux)
         else:
             self.wm = None
         self.rft = RFT(self._config, self.tmux, self.wm)
 
 
-    def start(self):
+    def start(self) -> None:
         asyncio.run(self.main())
 
 
-    async def listen_unix_sock(self):
+    async def listen_unix_sock(self) -> None:
         """Start listening on a UNIX socket accepting
            commands from client
 
@@ -47,7 +51,7 @@ class Daemon(object):
             await server.serve_forever()
 
 
-    async def handle_client(self, reader, writer):
+    async def handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         req = (await reader.readline()).decode().rstrip('\n')
         self.logger.debug(f'received {req}')
 
@@ -76,7 +80,7 @@ class Daemon(object):
         await writer.wait_closed()   # TODO: needed?
 
 
-    async def _guarded(self, coro):
+    async def _guarded(self, coro: Awaitable[None]) -> None:
         """Await a signal-triggered action, logging unexpected errors instead of
         letting them cancel the whole task group (i.e. kill the daemon)."""
         try:
@@ -87,7 +91,7 @@ class Daemon(object):
             self.logger.exception('signal-triggered action failed')
 
 
-    async def main(self):
+    async def main(self) -> None:
         try:
             async with asyncio.TaskGroup() as tg:
                 if self.wm:
@@ -95,10 +99,10 @@ class Daemon(object):
                 tg.create_task(self.tmux.run_tmux_cc())
                 tg.create_task(self.listen_unix_sock())
 
-                for signame in self._config.get('sw_signals'):
+                for signame in self._config['sw_signals']:
                     asyncio.get_running_loop().add_signal_handler(getattr(signal, signame),
                                                                   lambda: tg.create_task(self._guarded(self.rft.switch_window())))
-                for signame in self._config.get('ss_signals'):
+                for signame in self._config['ss_signals']:
                     asyncio.get_running_loop().add_signal_handler(getattr(signal, signame),
                                                                   lambda: tg.create_task(self._guarded(self.rft.switch_session())))
 
@@ -115,7 +119,7 @@ class Daemon(object):
             sys.exit(ttg.exit_code)
 
 
-def _parse_window_args(args) -> tuple[bool, str | None]:
+def _parse_window_args(args: str) -> tuple[bool, str | None]:
     """Parse '[<global_scope 0|1> [<session_name>]]' as sent by the client.
 
     :raises ValueError: if global_scope is not 0/1

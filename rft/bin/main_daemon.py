@@ -10,7 +10,7 @@ import rft.daemon as daemon
     '--debug',
     is_flag=True,
     help='Enables logging at debug level.')
-def main(debug):
+def main(debug: bool) -> None:
     """RFT (rofi-tmux) switcher."""
     d = daemon.Daemon(debug=debug)
     d.start()

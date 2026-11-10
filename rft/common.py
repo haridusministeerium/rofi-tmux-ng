@@ -2,11 +2,12 @@ import os
 import json
 import logging
 from datetime import datetime
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
-STATE_VER = 1  # bump this whenever persisted state data structure changes
-TIME_DIFF_DELTA_THRESHOLD_S = 10
+STATE_VER: int = 1  # bump this whenever persisted state data structure changes
+TIME_DIFF_DELTA_THRESHOLD_S: int = 10
 
 
 CONF_DIR: str = os.environ.get("XDG_CONFIG_HOME", f"{os.environ['HOME']}/.config")
@@ -15,20 +16,20 @@ CONF_DIR: str = os.environ.get("XDG_CONFIG_HOME", f"{os.environ['HOME']}/.config
 RUNTIME_PATH: str = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 CACHE_PATH: str = os.environ.get("XDG_CACHE_HOME", os.environ["HOME"] + "/.cache")
 
-EMPTY_STATE = {
+EMPTY_STATE: dict[str, Any] = {
         'timestamp': 0,
         'ver': -1,
         'tmux': {}
         }
 
 
-def load_config(load_state=False) -> dict:
+def load_config(load_state: bool = False) -> dict[str, Any]:
     """Load json config file XDG_CONFIG_HOME/rofi-tmux/config.json
 
     Currently supported window managers: 'i3'
 
     """
-    conf = {
+    conf: dict[str, Any] = {
             'wm': 'i3',
             'tmux_title_rgx': '{session}',
             'ignored_sessions': [],
@@ -49,7 +50,7 @@ def load_config(load_state=False) -> dict:
     return conf
 
 
-def _load_state(file_loc) -> dict:
+def _load_state(file_loc: str) -> dict[str, Any]:
     s = _read_dict_from_file(file_loc)
 
     t = s.get('timestamp', 0)
@@ -59,7 +60,7 @@ def _load_state(file_loc) -> dict:
     return EMPTY_STATE.copy()
 
 
-def write_state(conf, tmux_state) -> None:
+def write_state(conf: dict[str, Any], tmux_state: dict[str, Any]) -> None:
     data = {
             'timestamp': _unix_time_now(),
             'ver': STATE_VER,
@@ -80,7 +81,7 @@ def write_state(conf, tmux_state) -> None:
         raise e
 
 
-def _read_dict_from_file(file_loc) -> dict:
+def _read_dict_from_file(file_loc: str) -> dict[str, Any]:
     if not (os.path.isfile(file_loc) and os.access(file_loc, os.R_OK)):
         return {}
 

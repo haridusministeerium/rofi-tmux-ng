@@ -14,14 +14,14 @@ import rft.version as version
     '--debug',
     is_flag=True,
     help='Enables logging at debug level.')
-def main(ctx, debug):
+def main(ctx: click.Context, debug: bool) -> None:
     """Client (rofi-tmux) switcher."""
     ctx.obj = client.Client(debug=debug)
 
 
 @main.command
 @click.pass_obj
-def ss(ctx):
+def ss(ctx: client.Client) -> None:
     """Switch tmux session.
 
     :param ctx: context
@@ -31,7 +31,7 @@ def ss(ctx):
 
 @main.command
 @click.pass_obj
-def ks(ctx):
+def ks(ctx: client.Client) -> None:
     """Kill tmux session.
 
     :param ctx: context
@@ -50,7 +50,7 @@ def ks(ctx):
     type=bool,
     help='true, if you want to consider all windows')
 @click.pass_obj
-def sw(ctx, session_name, global_scope):
+def sw(ctx: client.Client, session_name: str, global_scope: bool) -> None:
     """Switch tmux window.
 
     :param ctx: context
@@ -71,7 +71,7 @@ def sw(ctx, session_name, global_scope):
     type=bool,
     help='true, if you want to consider all windows')
 @click.pass_obj
-def kw(ctx, session_name, global_scope):
+def kw(ctx: client.Client, session_name: str, global_scope: bool) -> None:
     """Kill tmux window.
 
     :param ctx: context
@@ -92,7 +92,7 @@ def kw(ctx, session_name, global_scope):
 
 
 @main.command
-def v():
+def v() -> None:
     """Print version."""
     print(version.__version__)
 

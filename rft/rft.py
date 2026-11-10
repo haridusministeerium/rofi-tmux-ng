@@ -1,18 +1,26 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-from .tmux import Tmux
+from __future__ import annotations
+
+from .tmux import Session, Tmux, Window
+from .window_manager import WindowManager
 import asyncio
 import functools
 import logging
 import rofi
 import subprocess
+from typing import Any, Awaitable, Callable, Concatenate, ParamSpec
+
+P = ParamSpec('P')
 
 
-def _single_menu(fn):
+def _single_menu(
+        fn: Callable[Concatenate[RFT, P], Awaitable[None]]
+) -> Callable[Concatenate[RFT, P], Awaitable[None]]:
     """Run the decorated menu coroutine only if no other menu is open; otherwise ignore the request."""
     @functools.wraps(fn)
-    async def wrapper(self, *args, **kwargs):
+    async def wrapper(self: RFT, *args: P.args, **kwargs: P.kwargs) -> None:
         if self._menu_lock.locked():
             self.logger.debug('a menu is already open, ignoring request')
             return
@@ -24,10 +32,10 @@ def _single_menu(fn):
 class RFT(object):
     """Abstraction to interface with rofi, tmux, tmuxinator."""
 
-    def __init__(self, conf, tmux, wm):
+    def __init__(self, conf: dict[str, Any], tmux: Tmux, wm: WindowManager | None) -> None:
         """Initialize ."""
         self._rofi = rofi.Rofi()
-        self._cur_tmux_s = None  # TODO: remove member
+        self._cur_tmux_s: Any = None  # TODO: remove member
         self.logger = logging.getLogger(__name__)
 
         self._config = conf
@@ -36,15 +44,15 @@ class RFT(object):
         self._menu_lock = asyncio.Lock()
 
 
-    async def _select(self, *args, **kwargs):
+    async def _select(self, *args: Any, **kwargs: Any) -> tuple[int, int]:
         """rofi.select() in a thread; it blocks until the user is done, which
         would otherwise stall tmux & i3 event processing in the meantime."""
         return await asyncio.to_thread(self._rofi.select, *args, **kwargs)
 
-    async def _error(self, msg) -> None:
+    async def _error(self, msg: str) -> None:
         await asyncio.to_thread(self._rofi.error, msg)
 
-    def _get_sessions_filtered(self) -> list:
+    def _get_sessions_filtered(self) -> list[Any]:
         """Return list of tmux sessions, sans ones explicitly blacklisted
         by self._config.ignored_sessions"""
         return [s for s in self._libts.list_sessions() if s.name not in self._config['ignored_sessions']]
@@ -57,33 +65,35 @@ class RFT(object):
                 # return s
         # return None
 
-    def _pprint_selection_s(self, session) -> str:
+    def _pprint_selection_s(self, session: Session | None) -> str | None:
         """Pretty-print rofi selection from session entity"""
         if session:
             w = self._tmux.get_window(session['active_window_id'])
             return self._pprint_selection(session, w)
+        return None
 
-    def _pprint_selection_w(self, window) -> str:
+    def _pprint_selection_w(self, window: Window | None) -> str | None:
         """Pretty-print rofi selection from window entity"""
         if window:
             s = self._tmux.get_session(window['session_id'])
             return self._pprint_selection(s, window)
+        return None
 
-    def _pprint_selection(self, s, w) -> str:
+    def _pprint_selection(self, s: Session, w: Window) -> str:
         """Pretty-print rofi selection"""
         return '{}:{}:{}'.format(
             s['name'],
             w['index'],
             w['name'])
 
-    def _get_tmuxinator_projects(self) -> list:
+    def _get_tmuxinator_projects(self) -> list[str]:
         """Get tmuxinator projects name."""
         out, err = subprocess.Popen(
             "tmuxinator list",
             shell=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE).communicate()
-        projects = []
+        projects: list[str] = []
         for line in out.splitlines():
             line_str = line.decode('utf-8')
             if "tmuxinator projects" in line_str:
@@ -91,7 +101,7 @@ class RFT(object):
             projects += line_str.split()
         return projects
 
-    def _get_session_by_name(self, session_name) -> None:  #libtmux.session.Session:
+    def _get_session_by_name(self, session_name: str) -> Any:  # libtmux.session.Session
         """Get libtmux.session.Session.
 
         :session_name: session name
@@ -103,7 +113,7 @@ class RFT(object):
                     return s
         return None
 
-    def _rofi_tmuxinator(self, rofi_msg, rofi_err) -> None:
+    def _rofi_tmuxinator(self, rofi_msg: str, rofi_err: str) -> None:
         """Launch rofi for loading a tmuxinator project.
 
         :rofi_msg: rofi displayed message
@@ -143,7 +153,7 @@ class RFT(object):
             rofi_err='There are no projects available')
 
     @_single_menu
-    async def _rofi_tmux_session(self, action, rofi_msg) -> None:
+    async def _rofi_tmux_session(self, action: str, rofi_msg: str) -> None:
         """Launch rofi for a specific tmux session action.
 
         :action: 'switch', 'kill'
@@ -191,8 +201,8 @@ class RFT(object):
         await self._rofi_tmux_session(action='kill', rofi_msg='Kill session')
 
     @_single_menu
-    async def _rofi_tmux_window(self, action, session_name, global_scope,
-                          rofi_msg) -> None:
+    async def _rofi_tmux_window(self, action: str, session_name: str | None, global_scope: bool,
+                                rofi_msg: str) -> None:
         """Launch rofi for a specific tmux window action.
 
         :action: 'switch', 'kill'
@@ -201,7 +211,7 @@ class RFT(object):
         :rofi_msg: rofi displayed message
 
         """
-        windows = None
+        windows: list[Window] | None = None
         cur_session = self._tmux.get_current_session()
         if session_name:
             windows = self._tmux.get_windows_for_session_name(session_name)
@@ -222,8 +232,7 @@ class RFT(object):
             is_tmux_win_visible = await self._wm.is_tmux_win_visible(cur_session)
             self.logger.debug('is_tmux_win_visible: {}'.format(is_tmux_win_visible))
 
-        if (last_w := self._tmux.get_last_window()):
-            last_w = self._pprint_selection_w(last_w)
+        last_w = self._pprint_selection_w(self._tmux.get_last_window())
 
         if is_tmux_win_visible and last_w in windows_str:
             sel = windows_str.index(last_w)
@@ -247,7 +256,7 @@ class RFT(object):
             else:
                 await self._error('This action is not implemented')
 
-    async def switch_window(self, session_name=None, global_scope=True) -> None:
+    async def switch_window(self, session_name: str | None = None, global_scope: bool = True) -> None:
         """Switch to a window of a particular session or any session.
 
         :session_name: if it's not None, the scope is limited to this session
@@ -260,7 +269,7 @@ class RFT(object):
             session_name=session_name,
             global_scope=global_scope)
 
-    async def kill_window(self, session_name=None, global_scope=True) -> None:
+    async def kill_window(self, session_name: str | None = None, global_scope: bool = True) -> None:
         """Kill window of a particular session or any session.
 
         :session_name: if it's not None, the scope is limited to this session
