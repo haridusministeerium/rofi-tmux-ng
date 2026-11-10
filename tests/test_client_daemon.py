@@ -28,7 +28,8 @@ def daemon():
     """Daemon without __init__ side effects (singleton lock, i3, config)."""
     d = Daemon.__new__(Daemon)
     d.logger = Mock()
-    d.rft = Mock(switch_window=AsyncMock(), kill_window=AsyncMock(), switch_session=AsyncMock())
+    d.rft = Mock(switch_window=AsyncMock(), kill_window=AsyncMock(), switch_session=AsyncMock(),
+                  kill_session=AsyncMock())
     return d
 
 
@@ -57,14 +58,15 @@ def cli_request(monkeypatch, *args) -> str:
     (['sw', '--session_name', 'work'], 'switch_window', {'global_scope': True, 'session_name': 'work'}),
     (['kw', '--session_name', 'my work'], 'kill_window', {'global_scope': True, 'session_name': 'my work'}),
     (['ss'], 'switch_session', {}),
+    (['ks'], 'kill_session', {}),
 ])
 def test_cli_command_reaches_daemon_method(monkeypatch, daemon, args, method, kwargs):
     handle(daemon, cli_request(monkeypatch, *args))
     getattr(daemon.rft, method).assert_awaited_once_with(**kwargs)
 
 
-@pytest.mark.parametrize('request_line', ['ks', 'bogus'])
-def test_unimplemented_or_unknown_command_logs_error(daemon, request_line):
+@pytest.mark.parametrize('request_line', ['bogus', ''])
+def test_unknown_command_logs_error(daemon, request_line):
     handle(daemon, request_line)
     daemon.logger.error.assert_called_once()
     daemon.rft.switch_window.assert_not_awaited()

@@ -141,3 +141,10 @@ def test_menu_does_not_block_event_loop_and_ignores_concurrent_requests(conf, po
     asyncio.run(go())
     assert rft._rofi.select.call_count == 2
     assert [c.args[0] for c in rft._rofi.select.call_args_list] == ['Switch window', 'Switch window']
+
+
+def test_kill_session(conf, populated):
+    rft = make_rft(conf, populated, choice=1)
+    asyncio.run(rft.kill_session())
+    assert select_call(rft)[0] == ['main', 'work']
+    assert sent(populated) == ['kill-session -t $1']

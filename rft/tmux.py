@@ -51,6 +51,7 @@ MARKER_RGX = re.compile(r"'(![\w-]+) ")  # extracts !marker from our -F formats
 
 SWITCH_TO_CLIENT_CMD = """switch-client -c {0} -t {1}"""
 KILL_WINDOW_CMD = """kill-window -t {0}"""
+KILL_SESSION_CMD = """kill-session -t {0}"""
 # notes:
 # - session killing seems to produce: (note at least for me this causes client detach as well)
 #     %sessions-changed
@@ -499,6 +500,10 @@ class Tmux(object):
     async def kill_window(self, window) -> None:
         if window:
             await self.send_tmux_command(KILL_WINDOW_CMD.format(f'{window["session_id"]}:{window["id"]}'))
+
+    async def kill_session(self, session) -> None:
+        if session:
+            await self.send_tmux_command(KILL_SESSION_CMD.format(session['id']))
 
     def attach_session(self, session_name) -> None:
         cmd = ['tmux', 'attach-session', '-t', session_name]

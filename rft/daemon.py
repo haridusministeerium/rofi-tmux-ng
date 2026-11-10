@@ -65,7 +65,7 @@ class Daemon(object):
             case 'ss':
                 await self.rft.switch_session()
             case 'ks':
-                self.logger.error('[ks] not implemented')
+                await self.rft.kill_session()
             case _:
                 self.logger.error(f'unknown command [{cmd}]')
 

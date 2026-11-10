@@ -178,7 +178,7 @@ class RFT(object):
                     await self._wm.focus_tmux_window(cur_session)
                 await self._tmux.switch_to_session(session)
             elif action == 'kill':
-                session.kill_session()
+                await self._tmux.kill_session(session)
             else:
                 await self._error('This action is not implemented')
 
@@ -186,9 +186,9 @@ class RFT(object):
         """Switch tmux session."""
         await self._rofi_tmux_session(action='switch', rofi_msg='Switch session')
 
-    def kill_session(self) -> None:
+    async def kill_session(self) -> None:
         """Kill tmux session."""
-        self._rofi_tmux_session(action='kill', rofi_msg='Kill session')
+        await self._rofi_tmux_session(action='kill', rofi_msg='Kill session')
 
     @_single_menu
     async def _rofi_tmux_window(self, action, session_name, global_scope,
