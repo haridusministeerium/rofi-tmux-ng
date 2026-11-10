@@ -1,5 +1,6 @@
 """Rofi menu building, preselection and resulting tmux actions (rft/rft.py)."""
 import asyncio
+import threading
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -117,3 +118,26 @@ def test_switch_session_without_main_client(conf, populated):
     rft = make_rft(conf, populated)
     asyncio.run(rft.switch_session())
     assert select_call(rft)[1] == 0
+
+
+def test_menu_does_not_block_event_loop_and_ignores_concurrent_requests(conf, populated):
+    rft = make_rft(conf, populated)
+    menu_open, close_menu = threading.Event(), threading.Event()
+
+    def blocking_select(*args, **kwargs):
+        menu_open.set()
+        close_menu.wait(timeout=5)
+        return 0, 0
+    rft._rofi.select.side_effect = blocking_select
+
+    async def go():
+        first = asyncio.create_task(rft.switch_window())
+        while not menu_open.is_set():
+            await asyncio.sleep(0.01)  # loop keeps running while the menu is open
+        await rft.switch_session()  # ignored, a menu is already open
+        close_menu.set()
+        await first
+        await rft.switch_window()  # lock released afterwards
+    asyncio.run(go())
+    assert rft._rofi.select.call_count == 2
+    assert [c.args[0] for c in rft._rofi.select.call_args_list] == ['Switch window', 'Switch window']

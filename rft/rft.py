@@ -2,9 +2,23 @@
 # -*- coding: utf-8 -*-
 
 from .tmux import Tmux
+import asyncio
+import functools
 import logging
 import rofi
 import subprocess
+
+
+def _single_menu(fn):
+    """Run the decorated menu coroutine only if no other menu is open; otherwise ignore the request."""
+    @functools.wraps(fn)
+    async def wrapper(self, *args, **kwargs):
+        if self._menu_lock.locked():
+            self.logger.debug('a menu is already open, ignoring request')
+            return
+        async with self._menu_lock:
+            return await fn(self, *args, **kwargs)
+    return wrapper
 
 
 class RFT(object):
@@ -19,7 +33,16 @@ class RFT(object):
         self._config = conf
         self._tmux = tmux
         self._wm = wm  # optional
+        self._menu_lock = asyncio.Lock()
 
+
+    async def _select(self, *args, **kwargs):
+        """rofi.select() in a thread; it blocks until the user is done, which
+        would otherwise stall tmux & i3 event processing in the meantime."""
+        return await asyncio.to_thread(self._rofi.select, *args, **kwargs)
+
+    async def _error(self, msg) -> None:
+        await asyncio.to_thread(self._rofi.error, msg)
 
     def _get_sessions_filtered(self) -> list:
         """Return list of tmux sessions, sans ones explicitly blacklisted
@@ -119,6 +142,7 @@ class RFT(object):
             rofi_msg='Tmuxinator project',
             rofi_err='There are no projects available')
 
+    @_single_menu
     async def _rofi_tmux_session(self, action, rofi_msg) -> None:
         """Launch rofi for a specific tmux session action.
 
@@ -127,7 +151,7 @@ class RFT(object):
 
         """
         if not (sessions := self._tmux.get_sessions()):
-            self._rofi.error("There are no sessions yet")
+            await self._error("There are no sessions yet")
             return
 
         cur_session = self._tmux.get_current_session()
@@ -146,7 +170,7 @@ class RFT(object):
         else:
             sel = 0
 
-        res, key = self._rofi.select(rofi_msg, sessions_list, select=sel, rofi_args=['-i'])
+        res, key = await self._select(rofi_msg, sessions_list, select=sel, rofi_args=['-i'])
         if key == 0 and res >= 0:
             session = sessions[res]
             if action == 'switch':
@@ -156,7 +180,7 @@ class RFT(object):
             elif action == 'kill':
                 session.kill_session()
             else:
-                self._rofi.error('This action is not implemented')
+                await self._error('This action is not implemented')
 
     async def switch_session(self) -> None:
         """Switch tmux session."""
@@ -166,6 +190,7 @@ class RFT(object):
         """Kill tmux session."""
         self._rofi_tmux_session(action='kill', rofi_msg='Kill session')
 
+    @_single_menu
     async def _rofi_tmux_window(self, action, session_name, global_scope,
                           rofi_msg) -> None:
         """Launch rofi for a specific tmux window action.
@@ -207,7 +232,7 @@ class RFT(object):
         else:
             sel = 0
 
-        res, key = self._rofi.select(rofi_msg, windows_str, select=sel, rofi_args=['-i'])
+        res, key = await self._select(rofi_msg, windows_str, select=sel, rofi_args=['-i'])
         if key == 0 and res >= 0:
             win = windows[res]
             if action == 'switch':
@@ -220,7 +245,7 @@ class RFT(object):
             elif action == 'kill':
                 await self._tmux.kill_window(win)
             else:
-                self._rofi.error('This action is not implemented')
+                await self._error('This action is not implemented')
 
     async def switch_window(self, session_name=None, global_scope=True) -> None:
         """Switch to a window of a particular session or any session.
