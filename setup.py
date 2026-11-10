@@ -13,6 +13,7 @@ setup(
     license='MIT',
     install_requires=['python-rofi==1.0.1', 'i3ipc>=2.0.1', 'click', 'tendo'],  # cloup
     python_requires='>=3.11',
+    extras_require={'test': ['pytest']},
     entry_points='''
         [console_scripts]
         rft=rft.bin.main_client:main

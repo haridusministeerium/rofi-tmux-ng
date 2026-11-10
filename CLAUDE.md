@@ -8,10 +8,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-There is no test suite or linter config in the repo. Python >= 3.11 is required (the code uses `match`, `asyncio.TaskGroup`, `except*`).
+There is no linter config in the repo. Python >= 3.11 is required (the code uses `match`, `asyncio.TaskGroup`, `except*`).
 
 ```sh
-pip install -e .            # dev install; provides rft, rofi-tmux, rft-daemon entry points
+pip install -e '.[test]'    # dev install; provides rft, rofi-tmux, rft-daemon entry points + pytest
+pytest                      # full suite (tests/); integration tests need the tmux binary, else skipped
+pytest -m 'not integration' # skip the real-tmux tests
+pytest tests/test_tmux_parser.py::test_empty_block_clears_stale_state   # single test
 rft-daemon --debug          # run daemon in foreground (needs a running tmux server, and i3 unless wm != "i3")
 rft --debug sw --global_scope false   # client: ss | ks | sw | kw | v
 killall -s SIGUSR1 rft-daemon         # signal-triggered window switch (SIGUSR2 = session switch)
@@ -44,5 +47,7 @@ Raise `TerminateTaskGroup(exit_code, store_state)` (`exceptions.py`) to shut the
 **RFT (`rft.py`):** this layer builds rofi menus (`python-rofi`) from `Tmux` getters, picks the preselected entry from the history and the WM visibility check, then calls `Tmux` switch/kill methods. Tmuxinator code and `kill_session` are leftovers from the libtmux era and don't work (they reference `self._libts`, `libtmux`, `self._cache`).
 
 **Window manager (`window_manager.py`, `i3wm.py`):** the `WindowManager` ABC defines `focus_tmux_window` and `is_tmux_win_visible`. The i3 implementation finds the terminal window by matching its title against `tmux_title_rgx`, where `{session}` and `{window}` are placeholders. To support another WM, add a subclass and wire it up in `Daemon.__init__`.
+
+**Tests:** async code is tested with plain `asyncio.run()` (no pytest-asyncio). `tests/conftest.py` has a `FakeProc` that stands in for `tmux -C`, plus `run_cc()`, which sends commands, feeds canned control-mode output and parses it until EOF. `test_tmux_integration.py` runs a real tmux server on its own `-L` socket with `-f /dev/null`, so it never touches the user's server.
 
 **Config and state (`common.py`):** config is read from `$XDG_CONFIG_HOME/rofi-tmux/config.json` and merged over the defaults in `load_config()`. The defaults list is the authoritative set of keys; docs are in `docs/configuration.rst`. Persisted state is only loaded if it was written within `TIME_DIFF_DELTA_THRESHOLD_S` (10s) and matches `STATE_VER`. Bump `STATE_VER` whenever the persisted structure changes.

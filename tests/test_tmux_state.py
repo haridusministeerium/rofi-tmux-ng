@@ -1,0 +1,124 @@
+"""Tmux state processors, getters and command builders."""
+import asyncio
+import json
+
+from rft.tmux import Tmux, list_session_windows_cmd
+
+from conftest import FakeProc
+
+
+def _json(**kw):
+    return json.dumps(kw)
+
+
+def test_list_clients_main_client_is_last_non_control_client(tmux):
+    tmux.process_list_clients([
+        _json(name='/dev/pts/1', is_ctrl=0, active_session_id='$0'),
+        _json(name='/dev/pts/2', is_ctrl=1, active_session_id='$0'),
+        _json(name='/dev/pts/3', is_ctrl=0, active_session_id='$1'),
+    ])
+    assert set(tmux._clients) == {'/dev/pts/1', '/dev/pts/2', '/dev/pts/3'}
+    assert tmux.client['name'] == '/dev/pts/3'
+
+
+def test_list_session_windows_replaces_only_that_session(populated):
+    populated.process_list_session_windows([
+        _json(id='@5', name='new', is_active=1, index=0, session_id='$0'),
+    ])
+    assert [w['id'] for w in populated._windows] == ['@2', '@5']
+
+
+def test_list_session_windows_empty_is_noop(populated):
+    before = list(populated._windows)
+    populated.process_list_session_windows([])
+    assert populated._windows == before
+
+
+def test_list_session_windows_cmd():
+    cmd = list_session_windows_cmd('$3')
+    assert cmd.startswith("list-windows -t $3 -F '!list-session-windows {")
+    assert '#{window_id}' in cmd
+
+
+def test_ignored_sessions_filtered_from_getters(populated, conf):
+    conf['ignored_sessions'] = ['work']
+    assert [s['name'] for s in populated.get_sessions()] == ['main']
+    assert [w['id'] for w in populated.get_windows()] == ['@0', '@1']
+
+
+def test_session_and_window_lookups(populated):
+    assert populated.get_session('$1')['name'] == 'work'
+    assert populated.get_session('$9') is None
+    assert populated.get_window('@1')['name'] == 'logs'
+    assert [w['id'] for w in populated.get_windows_for_session_name('work')] == ['@2']
+    assert [w['id'] for w in populated.get_windows_for_session_id('$0')] == ['@0', '@1']
+    assert populated.get_current_session()['name'] == 'main'
+
+
+def test_current_session_none_without_client(tmux):
+    assert tmux.get_current_session() is None
+
+
+def test_last_window_and_session_are_the_previous_ones(populated):
+    for w in ['@0', '@1', '@1', '@2']:  # repeats are de-duplicated
+        populated._handle_last_win(w)
+    for s in ['$0', '$1']:
+        populated._handle_last_sess(s)
+    assert populated.get_last_window()['id'] == '@1'
+    assert populated.get_last_session()['id'] == '$0'
+
+
+def test_state_roundtrip(populated, conf):
+    populated._handle_last_win('@0')
+    populated._handle_last_win('@2')
+    populated._handle_last_sess('$1')
+    state = populated.get_state()
+    assert state == {'last_window': ['@0', '@2'], 'last_session': ['$1']}
+
+    fresh = Tmux(conf)
+    fresh._hydrate_state(state)
+    assert fresh.get_state() == state
+
+
+def test_hydrate_ignores_invalid_state(tmux):
+    tmux._hydrate_state(None)
+    tmux._hydrate_state(['nope'])
+    assert tmux.get_state() == {'last_window': [], 'last_session': []}
+
+
+def test_client_session_changed_for_main_client_updates_history(populated):
+    asyncio.run(populated.process_client_session_changed('/dev/pts/1 $1 work'))
+    assert populated.client['active_session_id'] == '$1'
+    assert list(populated._last_session) == ['$1']
+    assert list(populated._last_window) == ['@2']
+
+
+def test_session_window_changed_updates_active_window(populated):
+    async def go():
+        populated._tmux_proc = FakeProc()
+        await populated.process_session_window_changed('$0 @1')
+    asyncio.run(go())
+    assert populated.get_session('$0')['active_window_id'] == '@1'
+    assert list(populated._last_window) == ['@1']
+
+
+def test_renames(populated):
+    asyncio.run(populated.process_window_renamed('@1 my logs'))
+    asyncio.run(populated.process_rename_session('$1 my work'))
+    assert populated.get_window('@1')['name'] == 'my logs'
+    assert populated.get_session('$1')['name'] == 'my work'
+
+
+def test_switch_and_kill_commands(populated):
+    async def go():
+        populated._tmux_proc = FakeProc()
+        await populated.switch_to_window(populated.get_window('@2'))
+        await populated.switch_to_session(populated.get_session('$1'))
+        await populated.kill_window(populated.get_window('@1'))
+        await populated.switch_to_window(None)
+        return populated._tmux_proc.stdin.written
+    assert asyncio.run(go()) == [
+        'switch-client -c /dev/pts/1 -t $1:@2',
+        'switch-client -c /dev/pts/1 -t $1',
+        'kill-window -t $0:@1',
+    ]
