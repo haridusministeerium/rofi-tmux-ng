@@ -12,6 +12,7 @@ from click.testing import CliRunner
 import rft.bin.main_client as main_client
 import rft.client as client_mod
 from rft.daemon import Daemon
+from rft.exceptions import TerminateTaskGroup
 
 
 class FakeWriter:
@@ -106,3 +107,17 @@ def test_client_exits_1_when_daemon_not_running(monkeypatch, tmp_path, stale_soc
     with pytest.raises(SystemExit) as exc:
         client_mod.Client().send_cmd('ss')
     assert exc.value.code == 1
+
+
+def test_guarded_action_logs_unexpected_errors(daemon):
+    async def boom():
+        raise KeyError('x')
+    asyncio.run(daemon._guarded(boom()))
+    daemon.logger.exception.assert_called_once()
+
+
+def test_guarded_action_propagates_termination(daemon):
+    async def stop():
+        raise TerminateTaskGroup(5)
+    with pytest.raises(TerminateTaskGroup):
+        asyncio.run(daemon._guarded(stop()))

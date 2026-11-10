@@ -76,6 +76,17 @@ class Daemon(object):
         await writer.wait_closed()   # TODO: needed?
 
 
+    async def _guarded(self, coro):
+        """Await a signal-triggered action, logging unexpected errors instead of
+        letting them cancel the whole task group (i.e. kill the daemon)."""
+        try:
+            await coro
+        except TerminateTaskGroup:
+            raise
+        except Exception:
+            self.logger.exception('signal-triggered action failed')
+
+
     async def main(self):
         try:
             async with asyncio.TaskGroup() as tg:
@@ -86,10 +97,10 @@ class Daemon(object):
 
                 for signame in self._config.get('sw_signals'):
                     asyncio.get_running_loop().add_signal_handler(getattr(signal, signame),
-                                                                  lambda: tg.create_task(self.rft.switch_window()))
+                                                                  lambda: tg.create_task(self._guarded(self.rft.switch_window())))
                 for signame in self._config.get('ss_signals'):
                     asyncio.get_running_loop().add_signal_handler(getattr(signal, signame),
-                                                                  lambda: tg.create_task(self.rft.switch_session()))
+                                                                  lambda: tg.create_task(self._guarded(self.rft.switch_session())))
 
                 await asyncio.sleep(0.1)  # so tmux._tmux_proc is init'd & started prior to tmux init()
                 await self.tmux.init()
