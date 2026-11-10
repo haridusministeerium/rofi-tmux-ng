@@ -288,6 +288,7 @@ class Tmux(object):
         current_cmd = None
         previous_cmd = None
         cmd_lines = []
+        other_lines = []  # non-!marker output within a block, e.g. tmux error messages
         line = await self._tmux_proc.stdout.readline()
 
         # TODO: perhapse while True?
@@ -311,12 +312,17 @@ class Tmux(object):
                         # print(f'about to call proc {previous_cmd}')
                         self._block_cmd_to_processor[previous_cmd](cmd_lines)
                         cmd_lines = []
+                    other_lines = []
                     in_block = False
                 elif current_cmd == '%error':
                     # e.g. previous line would be 'no sessions' if server is not running
-                    self.logger.error('%error received')
+                    self.logger.error(f'%error received: {line}; tmux output: {" / ".join(other_lines)}')
+                    self.logger.debug(f'cmd-lines preceding error: {cmd_lines}')
                     cmd_lines = []  # just in case
+                    other_lines = []
                     in_block = False
+                else:
+                    other_lines.append(line)
             elif current_cmd == '%begin':
                 in_block = True
             elif current_cmd == '%exit':
