@@ -135,3 +135,12 @@ def test_switch_and_kill_commands(populated):
         'switch-client -c /dev/pts/1 -t $1',
         'kill-window -t $0:@1',
     ]
+
+
+def test_window_change_in_other_session_not_recorded_in_history(populated):
+    async def go():
+        populated._tmux_proc = FakeProc()
+        await populated.process_session_window_changed('$1 @2')  # main client is in $0
+    asyncio.run(go())
+    assert populated.get_session('$1')['active_window_id'] == '@2'  # state still tracked
+    assert list(populated._last_window) == []

@@ -213,7 +213,10 @@ class Tmux(object):
         if (session := self.get_session(session_id)):
             session['active_window_id'] = window_id
 
-        self._handle_last_win(window_id)
+        # only record history for the session our main client is looking at; this event
+        # fires for active window changes in _any_ session, e.g. by scripts or other clients:
+        if self.client and self.client['active_session_id'] == session_id:
+            self._handle_last_win(window_id)
         # note this window query is to make sure we have latest index info:
         # await self.send_tmux_command(LIST_SESSIONS_CMD.format(session_id))
         await self._register_windows()  # just get all windows, should be nonexistent overhead
