@@ -94,6 +94,7 @@ def test_exit_terminates_before_reading_further(tmux):
     ('%window-close @5', LIST_ALL_WINDOWS_CMD),
     ('%session-window-changed $0 @1', LIST_ALL_WINDOWS_CMD),
     ('%client-session-changed /dev/pts/9 $0 main', LIST_CLIENTS_CMD),  # unknown client
+    ('%client-detached /dev/pts/1', LIST_CLIENTS_CMD),
 ])
 def test_notifications_trigger_refresh(tmux, notification, expected_cmd):
     proc, _ = asyncio.run(run_cc(tmux, [notification]))

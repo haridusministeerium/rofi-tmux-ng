@@ -62,9 +62,6 @@ KILL_WINDOW_CMD = """kill-window -t {0}"""
 #     %client-session-changed /dev/pts/1 $10 10
 # - attaching a new client (tmux attach) causes only this msg:
 #     %client-session-changed /dev/pts/14 $1 lean
-#
-# possible others we may want to handle:
-#   %client-detached /dev/pts/1
 
 
 class Tmux(object):
@@ -94,6 +91,7 @@ class Tmux(object):
         # note following are all async:
         self._single_cmd_to_processor = {
             '%client-session-changed': self.process_client_session_changed,
+            '%client-detached': self.process_client_detached,
             '%session-window-changed': self.process_session_window_changed,
             # %window-* are for windows in the session our control client is attached to,
             # %unlinked-window-* for windows in all other sessions:
@@ -125,13 +123,18 @@ class Tmux(object):
 
         """
         clients = {}
+        candidates = []  # non-control clients, i.e. actual terminals
         for client in self._parse_records(lines, CLIENT_FIELDS):
-            # assign first non-ctr client as the active one. TODO what to do in case of multiple clients?
-            if client['is_ctrl'] == 0:
-                self.client = client
             clients[client['name']] = client
+            if client['is_ctrl'] == 0:
+                candidates.append(client)
         self._clients = clients
-        # print('SETTING clients: {0}'.format(self._clients))
+
+        # keep our main client while it's still attached, otherwise pick the last
+        # listed one. TODO what to do in case of multiple clients?
+        prev_name = self.client['name'] if self.client else None
+        self.client = next((c for c in candidates if c['name'] == prev_name),
+                           candidates[-1] if candidates else None)
 
 
     def process_list_sessions(self, lines):
@@ -193,6 +196,14 @@ class Tmux(object):
         else:
             # likely new client, gotta add:
             await self._register_clients()
+
+
+    async def process_client_detached(self, line):
+        """
+        events like:
+        %client-detached /dev/pts/1
+        """
+        await self._register_clients()
 
 
     async def process_session_window_changed(self, line):

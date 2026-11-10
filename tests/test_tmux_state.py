@@ -8,6 +8,19 @@ from rft.tmux import SESSION_FIELDS, WINDOW_FIELDS, Tmux, list_session_windows_c
 from conftest import FakeProc, client_record, session_record, window_record
 
 
+def test_list_clients_keeps_main_client_while_attached(populated):
+    populated.process_list_clients([
+        client_record('/dev/pts/1', 0, '$0'),
+        client_record('/dev/pts/7', 0, '$1'),
+    ])
+    assert populated.client['name'] == '/dev/pts/1'
+
+
+def test_list_clients_resets_main_client_when_none_attached(populated):
+    populated.process_list_clients([client_record('/dev/pts/2', 1, '$0')])
+    assert populated.client is None
+
+
 def test_list_clients_main_client_is_last_non_control_client(tmux):
     tmux.process_list_clients([
         client_record('/dev/pts/1', 0, '$0'),
