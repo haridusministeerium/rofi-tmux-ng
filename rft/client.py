@@ -20,7 +20,7 @@ class Client(object):
     async def _send_to_daemon(self, cmd):
         try:
             reader, writer = await asyncio.open_unix_connection(self._config.get('socket_path'))
-        except FileNotFoundError:
+        except (FileNotFoundError, ConnectionRefusedError):  # latter if stale socket file left behind
             self.logger.error('daemon is not running')
             sys.exit(1)
 

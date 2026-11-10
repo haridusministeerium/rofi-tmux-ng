@@ -95,8 +95,14 @@ def test_client_sends_line_over_unix_socket(monkeypatch):
     assert received == ['sw 1 \n']
 
 
-def test_client_exits_1_when_daemon_not_running(monkeypatch, tmp_path):
-    monkeypatch.setattr(client_mod, 'load_config', lambda: {'socket_path': str(tmp_path / 'none.sock')})
+@pytest.mark.parametrize('stale_socket', [False, True])
+def test_client_exits_1_when_daemon_not_running(monkeypatch, tmp_path, stale_socket):
+    sock_path = str(tmp_path / 's.sock')
+    if stale_socket:  # socket file left behind by a killed daemon
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(sock_path)
+        s.close()
+    monkeypatch.setattr(client_mod, 'load_config', lambda: {'socket_path': sock_path})
     with pytest.raises(SystemExit) as exc:
         client_mod.Client().send_cmd('ss')
     assert exc.value.code == 1
