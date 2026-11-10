@@ -3,7 +3,6 @@
 
 # from .window_manager import WindowManager
 import logging
-import json
 # import re
 from subprocess import call
 import asyncio
@@ -11,18 +10,42 @@ from collections import deque
 import re
 from .exceptions import TerminateTaskGroup
 
-# TODO: instead of json.loads, consider how libtmux does it: https://github.com/tmux-python/libtmux/blob/v0.8.2/libtmux/server.py#L160
+# Our list-* commands output one record per line: a !marker, then space-separated
+# fields. The only free-form field (the name) goes last, so it may contain anything,
+# spaces & quotes included; ids and numbers never contain spaces. Each field is
+# (key, tmux format variable, converter).
+CLIENT_FIELDS = (('is_ctrl', '#{client_control_mode}', int),
+                 ('active_session_id', '#{session_id}', str),
+                 ('name', '#{client_name}', str))
+SESSION_FIELDS = (('id', '#{session_id}', str),
+                  ('active_window_id', '#{window_id}', str),
+                  ('name', '#{session_name}', str))
+WINDOW_FIELDS = (('id', '#{window_id}', str),
+                 ('is_active', '#{window_active}', int),
+                 ('index', '#{window_index}', int),
+                 ('session_id', '#{session_id}', str),
+                 ('name', '#{window_name}', str))
 
-# note vars can be prefixed w/ q: prefix to provide shell escaping; e.g. for [some "name"] #{q:window_name} would become [some\ \"name\"]
-LIST_CLIENTS_CMD = """list-clients -F '!list-clients {"name":"#{client_name}","is_ctrl":#{client_control_mode},"active_session_id":"#{session_id}"}'"""
-LIST_SESSIONS_CMD = """list-sessions -F '!list-sessions {"id": "#{session_id}", "name":"#{session_name}","active_window_id":"#{window_id}"}'"""
-LIST_ALL_WINDOWS_CMD = """list-windows -a -F '!list-all-windows {"id":"#{window_id}","name":"#{window_name}","is_active":#{window_active},"index":#{window_index},"session_id":"#{session_id}"}'"""
-# note no str.format() placeholder here, as format braces would clash w/ the json & #{} braces:
-_LIST_SESSION_WINDOWS_FMT = """-F '!list-session-windows {"id":"#{window_id}","name":"#{window_name}","is_active":#{window_active},"index":#{window_index},"session_id":"#{session_id}"}'"""
+
+def _format(marker, fields) -> str:
+    return f"-F '{marker} " + ' '.join(f[1] for f in fields) + "'"
+
+
+def parse_record(line, fields) -> dict:
+    """Parse a record line (sans !marker) produced by _format(); raises ValueError if malformed."""
+    parts = line.split(' ', len(fields) - 1)
+    if len(parts) != len(fields):
+        raise ValueError(f'expected {len(fields)} fields, got {len(parts)}')
+    return {key: conv(val) for (key, _, conv), val in zip(fields, parts)}
+
+
+LIST_CLIENTS_CMD = 'list-clients ' + _format('!list-clients', CLIENT_FIELDS)
+LIST_SESSIONS_CMD = 'list-sessions ' + _format('!list-sessions', SESSION_FIELDS)
+LIST_ALL_WINDOWS_CMD = 'list-windows -a ' + _format('!list-all-windows', WINDOW_FIELDS)
 
 
 def list_session_windows_cmd(session_id) -> str:
-    return f'list-windows -t {session_id} {_LIST_SESSION_WINDOWS_FMT}'
+    return f"list-windows -t {session_id} {_format('!list-session-windows', WINDOW_FIELDS)}"
 
 MARKER_RGX = re.compile(r"'(![\w-]+) ")  # extracts !marker from our -F formats
 
@@ -79,19 +102,25 @@ class Tmux(object):
             '%sessions-changed': self.process_sessions_changed,
         }
 
+    def _parse_records(self, lines, fields) -> list:
+        records = []
+        for line in lines:
+            try:
+                records.append(parse_record(line, fields))
+            except ValueError as e:
+                self.logger.error('skipping malformed record [%s]: %s', line, e)
+        return records
+
     # note lines are defined by LIST_CLIENTS_CMD above, sans !command prefix
     def process_list_clients(self, lines):
         """
         events like:
-        !list-clients {"name":"/dev/pts/1","is_ctrl":0,"active_session_id":"$0"}
-        !list-clients {"name":"/dev/pts/26","is_ctrl":1,"active_session_id":"$1"}
+        !list-clients 0 $0 /dev/pts/1
+        !list-clients 1 $1 /dev/pts/26
 
         """
         clients = {}
-        for line in lines:
-            # line = re.sub(r'("[\s\w]*)"([\s\w]*")',r"\1\'\2", line)  # escape illegal double-quotes
-            client = json.loads(line)
-
+        for client in self._parse_records(lines, CLIENT_FIELDS):
             # assign first non-ctr client as the active one. TODO what to do in case of multiple clients?
             if client['is_ctrl'] == 0:
                 self.client = client
@@ -103,31 +132,31 @@ class Tmux(object):
     def process_list_sessions(self, lines):
         """
         events like:
-        !list-sessions {"id": "$1", "name":"lean","active_window_id":"@4"}
-        !list-sessions {"id": "$0", "name":"main","active_window_id":"@0"}
+        !list-sessions $1 @4 lean
+        !list-sessions $0 @0 main
         """
         # do not filter out ignored sessions here; it's easier to keep tracking
         # its state and filter it out when rft actually queries state
-        self._sessions = [json.loads(line) for line in lines]
+        self._sessions = self._parse_records(lines, SESSION_FIELDS)
 
 
     def process_list_all_windows(self, lines):
         """
         events like:
-        !list-all-windows {id:"@1","name":"web","is_active":0,"index":1,"session_id":"$1"}
-        !list-all-windows {id:"@2","name":"api","is_active":0,"index":1,"session_id":"$2"}
+        !list-all-windows @1 0 1 $1 web
+        !list-all-windows @2 0 1 $2 my api
         """
-        self._windows = [json.loads(line) for line in lines]
+        self._windows = self._parse_records(lines, WINDOW_FIELDS)
         # print(f'ALL private windows: {self._windows}')
 
 
     def process_list_session_windows(self, lines):
         """
         events like:
-        !list-session-windows {id:"@1","name":"web","is_active":0,"index":1,"session_id":"$1"}
-        !list-session-windows {id:"@2","name":"api","is_active":0,"index":2,"session_id":"$1"}
+        !list-session-windows @1 0 1 $1 web
+        !list-session-windows @2 0 2 $1 api
         """
-        windows = [json.loads(line) for line in lines]
+        windows = self._parse_records(lines, WINDOW_FIELDS)
         if not windows:
             return  # can't tell which session it was for
         session_id = windows[0]['session_id']

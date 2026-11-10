@@ -1,21 +1,18 @@
 """Tmux state processors, getters and command builders."""
 import asyncio
-import json
 
-from rft.tmux import Tmux, list_session_windows_cmd
+import pytest
 
-from conftest import FakeProc
+from rft.tmux import SESSION_FIELDS, WINDOW_FIELDS, Tmux, list_session_windows_cmd, parse_record
 
-
-def _json(**kw):
-    return json.dumps(kw)
+from conftest import FakeProc, client_record, session_record, window_record
 
 
 def test_list_clients_main_client_is_last_non_control_client(tmux):
     tmux.process_list_clients([
-        _json(name='/dev/pts/1', is_ctrl=0, active_session_id='$0'),
-        _json(name='/dev/pts/2', is_ctrl=1, active_session_id='$0'),
-        _json(name='/dev/pts/3', is_ctrl=0, active_session_id='$1'),
+        client_record('/dev/pts/1', 0, '$0'),
+        client_record('/dev/pts/2', 1, '$0'),
+        client_record('/dev/pts/3', 0, '$1'),
     ])
     assert set(tmux._clients) == {'/dev/pts/1', '/dev/pts/2', '/dev/pts/3'}
     assert tmux.client['name'] == '/dev/pts/3'
@@ -23,7 +20,7 @@ def test_list_clients_main_client_is_last_non_control_client(tmux):
 
 def test_list_session_windows_replaces_only_that_session(populated):
     populated.process_list_session_windows([
-        _json(id='@5', name='new', is_active=1, index=0, session_id='$0'),
+        window_record('@5', 'new', '$0', is_active=1),
     ])
     assert [w['id'] for w in populated._windows] == ['@2', '@5']
 
@@ -36,8 +33,24 @@ def test_list_session_windows_empty_is_noop(populated):
 
 def test_list_session_windows_cmd():
     cmd = list_session_windows_cmd('$3')
-    assert cmd.startswith("list-windows -t $3 -F '!list-session-windows {")
-    assert '#{window_id}' in cmd
+    assert cmd.startswith("list-windows -t $3 -F '!list-session-windows #{window_id} ")
+    assert cmd.endswith(" #{window_name}'")
+
+
+@pytest.mark.parametrize('name', ['say "hi"', 'with  spaces ', 'back\\slash', '{"json": 1}', ''])
+def test_names_are_taken_verbatim(name):
+    assert parse_record(window_record('@1', name, '$0', index=3), WINDOW_FIELDS) == {
+        'id': '@1', 'is_active': 0, 'index': 3, 'session_id': '$0', 'name': name}
+    assert parse_record(session_record('$0', name, '@1'), SESSION_FIELDS)['name'] == name
+
+
+def test_malformed_records_are_skipped(tmux):
+    tmux.process_list_all_windows([
+        window_record('@1', 'ok', '$0'),
+        '@2 0 notanint $0 bad',
+        '@3 0',
+    ])
+    assert [w['id'] for w in tmux._windows] == ['@1']
 
 
 def test_ignored_sessions_filtered_from_getters(populated, conf):

@@ -52,14 +52,16 @@ def test_tracks_server_state(conf, server):
             await wait_for(lambda: len(t._windows) == 3)
             assert sorted(s['name'] for s in t.get_sessions()) == ['main', 'work']
 
-            tmux_cli('rename-session', '-t', 'work', 'job')
-            await wait_for(lambda: any(s['name'] == 'job' for s in t._sessions))
+            tmux_cli('rename-session', '-t', 'work', 'my "job"')
+            await wait_for(lambda: any(s['name'] == 'my "job"' for s in t._sessions))
 
-            tmux_cli('kill-window', '-t', 'job:1')
+            tmux_cli('kill-window', '-t', '$1:1')
             await wait_for(lambda: len(t._windows) == 2)
 
+            # sessions get re-listed (& thus re-parsed) on creation:
             tmux_cli('new-session', '-d', '-s', 'extra')
             await wait_for(lambda: len(t._sessions) == 3)
+            assert sorted(s['name'] for s in t._sessions) == ['extra', 'main', 'my "job"']
 
             tmux_cli('kill-server')
             await asyncio.sleep(3)

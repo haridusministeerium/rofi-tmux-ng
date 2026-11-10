@@ -1,5 +1,4 @@
 import asyncio
-import json
 
 import pytest
 
@@ -40,17 +39,28 @@ def block(*body, num=1, flags=1, end='%end'):
     return [f'%begin 1700000000 {num} {flags}', *body, f'{end} 1700000000 {num} {flags}']
 
 
-def client_line(name, is_ctrl, session_id):
-    return '!list-clients ' + json.dumps({'name': name, 'is_ctrl': is_ctrl, 'active_session_id': session_id})
+def client_record(name, is_ctrl, session_id):
+    return f'{is_ctrl} {session_id} {name}'
 
 
-def session_line(id, name, active_window_id):
-    return '!list-sessions ' + json.dumps({'id': id, 'name': name, 'active_window_id': active_window_id})
+def session_record(id, name, active_window_id):
+    return f'{id} {active_window_id} {name}'
 
 
-def window_line(id, name, session_id, index=0, is_active=0, marker='!list-all-windows'):
-    return marker + ' ' + json.dumps({'id': id, 'name': name, 'is_active': is_active,
-                                      'index': index, 'session_id': session_id})
+def window_record(id, name, session_id, index=0, is_active=0):
+    return f'{id} {is_active} {index} {session_id} {name}'
+
+
+def client_line(*args):
+    return '!list-clients ' + client_record(*args)
+
+
+def session_line(*args):
+    return '!list-sessions ' + session_record(*args)
+
+
+def window_line(*args, marker='!list-all-windows', **kwargs):
+    return f'{marker} ' + window_record(*args, **kwargs)
 
 
 async def run_cc(tmux, lines, sent=()):
