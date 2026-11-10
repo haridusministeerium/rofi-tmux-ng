@@ -332,6 +332,10 @@ class Tmux(object):
             previous_cmd = current_cmd
             line = await self._tmux_proc.stdout.readline()
 
+        # EOF w/o %exit, e.g. tmux server got killed; don't keep running w/ a dead control client:
+        self.logger.warning('tmux control client output closed, terminating...')
+        raise TerminateTaskGroup(3)
+
 
     async def send_tmux_command(self, cmd):
         if self._tmux_proc is None:
