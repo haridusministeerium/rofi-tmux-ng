@@ -316,8 +316,8 @@ class Tmux(object):
                     in_block = False
                 elif current_cmd == '%error':
                     # e.g. previous line would be 'no sessions' if server is not running
-                    self.logger.error(f'%error received: {line}; tmux output: {" / ".join(other_lines)}')
-                    self.logger.debug(f'cmd-lines preceding error: {cmd_lines}')
+                    self.logger.error('%s received; tmux output: %s', line, ' / '.join(other_lines))
+                    self.logger.debug('cmd-lines preceding error: %s', cmd_lines)
                     cmd_lines = []  # just in case
                     other_lines = []
                     in_block = False
