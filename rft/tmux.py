@@ -303,8 +303,10 @@ class Tmux(object):
                 await self._single_cmd_to_processor[current_cmd](*line_split[1:])
             elif in_block:
                 if current_cmd in self._block_cmd_to_processor:
-                    # cmd_lines.append(line_split[1])
-                    cmd_lines.append(*line_split[1:])
+                    if len(line_split) > 1:
+                        cmd_lines.append(line_split[1])
+                    else:
+                        self.logger.warning('ignoring [%s] line without payload', current_cmd)
                     # alternatively: line.removeprefix('prfx')
                     #                re.sub(r'^{0}\s*'.format(re.escape('%list-clients')), '', line)
                 elif current_cmd == '%end':
