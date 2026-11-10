@@ -95,8 +95,13 @@ class Tmux(object):
         self._single_cmd_to_processor = {
             '%client-session-changed': self.process_client_session_changed,
             '%session-window-changed': self.process_session_window_changed,
+            # %window-* are for windows in the session our control client is attached to,
+            # %unlinked-window-* for windows in all other sessions:
+            '%window-renamed': self.process_window_renamed,
             '%unlinked-window-renamed': self.process_window_renamed,
+            '%window-add': self.process_add_window,
             '%unlinked-window-add': self.process_add_window,
+            '%window-close': self.process_close_window,
             '%unlinked-window-close': self.process_close_window,
             '%session-renamed': self.process_rename_session,
             '%sessions-changed': self.process_sessions_changed,
@@ -214,10 +219,10 @@ class Tmux(object):
         await self._register_windows()  # just get all windows, should be nonexistent overhead
 
 
-    # TODO: what about %window-renamed? never saw it, but it's in manual
     async def process_window_renamed(self, line):
         """
         events like:
+        %window-renamed @6 i3-new
         %unlinked-window-renamed @6 i3-new
         """
         line_split = line.split(' ', 1)

@@ -55,6 +55,14 @@ def test_tracks_server_state(conf, server):
             tmux_cli('rename-session', '-t', 'work', 'my "job"')
             await wait_for(lambda: any(s['name'] == 'my "job"' for s in t._sessions))
 
+            # window in the session our control client is attached to (main):
+            tmux_cli('rename-window', '-t', 'main:0', 'editor')
+            await wait_for(lambda: t.get_window(t.get_session('$0')['active_window_id'])['name'] == 'editor')
+            tmux_cli('new-window', '-d', '-t', 'main')  # -d: no session-window-changed to piggyback on
+            await wait_for(lambda: len(t._windows) == 4)
+            tmux_cli('kill-window', '-t', 'main:1')
+            await wait_for(lambda: len(t._windows) == 3)
+
             tmux_cli('kill-window', '-t', '$1:1')
             await wait_for(lambda: len(t._windows) == 2)
 

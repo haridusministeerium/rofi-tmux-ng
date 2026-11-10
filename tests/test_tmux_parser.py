@@ -89,7 +89,9 @@ def test_exit_terminates_before_reading_further(tmux):
 @pytest.mark.parametrize('notification, expected_cmd', [
     ('%sessions-changed', LIST_SESSIONS_CMD),
     ('%unlinked-window-add @5', LIST_ALL_WINDOWS_CMD),
+    ('%window-add @5', LIST_ALL_WINDOWS_CMD),
     ('%unlinked-window-close @5', LIST_ALL_WINDOWS_CMD),
+    ('%window-close @5', LIST_ALL_WINDOWS_CMD),
     ('%session-window-changed $0 @1', LIST_ALL_WINDOWS_CMD),
     ('%client-session-changed /dev/pts/9 $0 main', LIST_CLIENTS_CMD),  # unknown client
 ])
@@ -128,3 +130,9 @@ def test_init_without_proc_terminates(tmux):
     with pytest.raises(TerminateTaskGroup) as exc:
         asyncio.run(tmux.init())
     assert exc.value.exit_code == 4
+
+
+@pytest.mark.parametrize('notification', ['%window-renamed', '%unlinked-window-renamed'])
+def test_window_rename_notifications(populated, notification):
+    asyncio.run(run_cc(populated, [f'{notification} @1 my "logs"']))
+    assert populated.get_window('@1')['name'] == 'my "logs"'
