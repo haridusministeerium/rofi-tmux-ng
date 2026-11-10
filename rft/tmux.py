@@ -358,8 +358,12 @@ class Tmux(object):
         m = MARKER_RGX.search(cmd)
         self._pending_blocks.append(m.group(1) if m else None)
         command = f'{ cmd }\n'.encode()
-        self._tmux_proc.stdin.write(command)
-        await self._tmux_proc.stdin.drain()
+        try:
+            self._tmux_proc.stdin.write(command)
+            await self._tmux_proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            self.logger.warning('tmux control client went away, terminating...')
+            raise TerminateTaskGroup(3)
 
 
     async def _register_clients(self) -> None:
