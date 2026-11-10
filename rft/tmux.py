@@ -8,6 +8,7 @@ import json
 from subprocess import call
 import asyncio
 from collections import deque
+import re
 from .exceptions import TerminateTaskGroup
 
 # TODO: instead of json.loads, consider how libtmux does it: https://github.com/tmux-python/libtmux/blob/v0.8.2/libtmux/server.py#L160
@@ -17,6 +18,8 @@ LIST_CLIENTS_CMD = """list-clients -F '!list-clients {"name":"#{client_name}","i
 LIST_SESSIONS_CMD = """list-sessions -F '!list-sessions {"id": "#{session_id}", "name":"#{session_name}","active_window_id":"#{window_id}"}'"""
 LIST_ALL_WINDOWS_CMD = """list-windows -a -F '!list-all-windows {"id":"#{window_id}","name":"#{window_name}","is_active":#{window_active},"index":#{window_index},"session_id":"#{session_id}"}'"""
 LIST_SESSION_WINDOWS_CMD = """list-windows -t {0} -F '!list-session-windows {"id":"#{window_id}","name":"#{window_name}","is_active":#{window_active},"index":#{window_index},"session_id":"#{session_id}"}'"""
+
+MARKER_RGX = re.compile(r"'(![\w-]+) ")  # extracts !marker from our -F formats
 
 SWITCH_TO_CLIENT_CMD = """switch-client -c {0} -t {1}"""
 KILL_WINDOW_CMD = """kill-window -t {0}"""
@@ -50,6 +53,7 @@ class Tmux(object):
         self._current_session = None
         self.client = None   # client we assume corresponds to our main one
         self._tmux_proc = None
+        self._pending_blocks = deque()  # !marker (or None) per command sent, in send order
         self._last_window = deque(maxlen=2)  # holds win id of previous tmux window
         self._last_session = deque(maxlen=2)  # holds session id of previous tmux session
         self.logger = logging.getLogger(__name__)
@@ -119,6 +123,8 @@ class Tmux(object):
         !list-session-windows {id:"@2","name":"api","is_active":0,"index":2,"session_id":"$1"}
         """
         windows = [json.loads(line) for line in lines]
+        if not windows:
+            return  # can't tell which session it was for
         session_id = windows[0]['session_id']
         self._windows = [w for w in self._windows if w['session_id'] != session_id].extend(windows)
 
@@ -286,7 +292,7 @@ class Tmux(object):
     async def process_tmux_cc(self):
         in_block = False
         current_cmd = None
-        previous_cmd = None
+        block_marker = None  # !marker of the command whose output block we're in
         cmd_lines = []
         other_lines = []  # non-!marker output within a block, e.g. tmux error messages
         line = await self._tmux_proc.stdout.readline()
@@ -310,10 +316,10 @@ class Tmux(object):
                     # alternatively: line.removeprefix('prfx')
                     #                re.sub(r'^{0}\s*'.format(re.escape('%list-clients')), '', line)
                 elif current_cmd == '%end':
-                    if cmd_lines:
-                        # print(f'about to call proc {previous_cmd}')
-                        self._block_cmd_to_processor[previous_cmd](cmd_lines)
-                        cmd_lines = []
+                    # call processor even if output was empty, so stale state gets cleared:
+                    if block_marker in self._block_cmd_to_processor:
+                        self._block_cmd_to_processor[block_marker](cmd_lines)
+                    cmd_lines = []
                     other_lines = []
                     in_block = False
                 elif current_cmd == '%error':
@@ -327,11 +333,15 @@ class Tmux(object):
                     other_lines.append(line)
             elif current_cmd == '%begin':
                 in_block = True
+                # flags field is 1 for commands sent by us, 0 e.g. for the initial attach block:
+                if line.endswith(' 1') and self._pending_blocks:
+                    block_marker = self._pending_blocks.popleft()
+                else:
+                    block_marker = None
             elif current_cmd == '%exit':
                 self.logger.warning('%exit received, terminating...')
                 raise TerminateTaskGroup(3)
 
-            previous_cmd = current_cmd
             line = await self._tmux_proc.stdout.readline()
 
         # EOF w/o %exit, e.g. tmux server got killed; don't keep running w/ a dead control client:
@@ -345,6 +355,8 @@ class Tmux(object):
             raise TerminateTaskGroup(4)
 
         # print(f'about to send_tmux_command [{cmd}]')
+        m = MARKER_RGX.search(cmd)
+        self._pending_blocks.append(m.group(1) if m else None)
         command = f'{ cmd }\n'.encode()
         self._tmux_proc.stdin.write(command)
         await self._tmux_proc.stdin.drain()
