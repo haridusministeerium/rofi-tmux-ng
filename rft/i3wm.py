@@ -8,7 +8,6 @@ import i3ipc
 from i3ipc.aio import Connection
 import logging
 from re import escape
-from collections import defaultdict
 
 xprop_hidden_win_flag = b'_NET_WM_STATE_HIDDEN'
 
@@ -132,10 +131,11 @@ class i3WM(WindowManager):
             return None
         else:
             window_name = ''
-        rgx = self._conf['tmux_title_rgx'].format_map(defaultdict(str,
-                session = session_name,
-                window = window_name
-        ))
+        # plain replace() rather than str.format(), as the latter would also process
+        # regex braces such as quantifiers ({2,3}):
+        rgx = (self._conf['tmux_title_rgx']
+               .replace('{session}', session_name)
+               .replace('{window}', window_name))
 
         # just in case filter by container type - we want regular & floating window containers:
         tmux_win = [w for w in tree.find_named(rgx) if w.type.endswith('con')]

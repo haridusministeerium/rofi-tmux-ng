@@ -18,7 +18,8 @@ def fake_tree(*types):
 @pytest.mark.parametrize('title_rgx, expected', [
     ('{session}', 'main'),
     ('^{session} / {window} / ', '^main / shell / '),
-    ('{session}-{unknown}', 'main-'),  # unknown placeholders expand to ''
+    ('^{session} [a-z]{2,3}', '^main [a-z]{2,3}'),  # regex quantifiers are left alone
+    ('^{session}\\d{2}', '^main\\d{2}'),
 ])
 def test_title_regex_expansion(conf, populated, title_rgx, expected):
     conf['tmux_title_rgx'] = title_rgx
