@@ -17,7 +17,12 @@ from .exceptions import TerminateTaskGroup
 LIST_CLIENTS_CMD = """list-clients -F '!list-clients {"name":"#{client_name}","is_ctrl":#{client_control_mode},"active_session_id":"#{session_id}"}'"""
 LIST_SESSIONS_CMD = """list-sessions -F '!list-sessions {"id": "#{session_id}", "name":"#{session_name}","active_window_id":"#{window_id}"}'"""
 LIST_ALL_WINDOWS_CMD = """list-windows -a -F '!list-all-windows {"id":"#{window_id}","name":"#{window_name}","is_active":#{window_active},"index":#{window_index},"session_id":"#{session_id}"}'"""
-LIST_SESSION_WINDOWS_CMD = """list-windows -t {0} -F '!list-session-windows {"id":"#{window_id}","name":"#{window_name}","is_active":#{window_active},"index":#{window_index},"session_id":"#{session_id}"}'"""
+# note no str.format() placeholder here, as format braces would clash w/ the json & #{} braces:
+_LIST_SESSION_WINDOWS_FMT = """-F '!list-session-windows {"id":"#{window_id}","name":"#{window_name}","is_active":#{window_active},"index":#{window_index},"session_id":"#{session_id}"}'"""
+
+
+def list_session_windows_cmd(session_id) -> str:
+    return f'list-windows -t {session_id} {_LIST_SESSION_WINDOWS_FMT}'
 
 MARKER_RGX = re.compile(r"'(![\w-]+) ")  # extracts !marker from our -F formats
 
