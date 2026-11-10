@@ -4,3 +4,5 @@ include CHANGELOG.md
 include requirements*.txt
 graft rft
 
+global-exclude *.py[cod]
+prune **/__pycache__

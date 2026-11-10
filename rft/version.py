@@ -1,4 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-__version__ = '0.0.4.dev0'
+# single source of truth for the version is pyproject.toml (bumped by zest.releaser)
+from importlib.metadata import PackageNotFoundError, version
+
+try:
+    __version__ = version('rofi-tmux-ng')
+except PackageNotFoundError:  # e.g. running from a source checkout that isn't installed
+    __version__ = 'unknown'
