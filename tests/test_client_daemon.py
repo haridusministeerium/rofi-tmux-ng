@@ -121,3 +121,22 @@ def test_guarded_action_propagates_termination(daemon):
         raise TerminateTaskGroup(5)
     with pytest.raises(TerminateTaskGroup):
         asyncio.run(daemon._guarded(stop()))
+
+
+@pytest.mark.parametrize('request_line, kwargs', [
+    ('sw', {'global_scope': True, 'session_name': None}),
+    ('sw 0', {'global_scope': False, 'session_name': None}),
+    ('sw 1 ', {'global_scope': True, 'session_name': None}),
+    ('sw 1 my session', {'global_scope': True, 'session_name': 'my session'}),
+])
+def test_lenient_window_request_parsing(daemon, request_line, kwargs):
+    handle(daemon, request_line)
+    daemon.rft.switch_window.assert_awaited_once_with(**kwargs)
+
+
+@pytest.mark.parametrize('request_line', ['sw x', 'kw 2 main'])
+def test_invalid_window_request_logs_error(daemon, request_line):
+    handle(daemon, request_line)
+    daemon.logger.error.assert_called_once()
+    daemon.rft.switch_window.assert_not_awaited()
+    daemon.rft.kill_window.assert_not_awaited()

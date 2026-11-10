@@ -51,23 +51,23 @@ class Daemon(object):
         req = (await reader.readline()).decode().rstrip('\n')
         self.logger.debug(f'received {req}')
 
-        req = req.split(' ', 1)
+        cmd, _, args = req.partition(' ')
 
-        match(req[0]):
-            case 'sw':
-                req = req[1].split(' ', 1)
-                await self.rft.switch_window(global_scope=bool(int(req[0])),
-                                             session_name=req[1] if req[1] else None)
-            case 'kw':
-                req = req[1].split(' ', 1)
-                await self.rft.kill_window(global_scope=bool(int(req[0])),
-                                           session_name=req[1] if req[1] else None)
+        match(cmd):
+            case 'sw' | 'kw':
+                try:
+                    global_scope, session_name = _parse_window_args(args)
+                except ValueError:
+                    self.logger.error(f'invalid arguments for [{cmd}]: [{args}]')
+                else:
+                    action = self.rft.switch_window if cmd == 'sw' else self.rft.kill_window
+                    await action(global_scope=global_scope, session_name=session_name)
             case 'ss':
                 await self.rft.switch_session()
             case 'ks':
                 self.logger.error('[ks] not implemented')
             case _:
-                self.logger.error(f'unknown command [{req[0]}]')
+                self.logger.error(f'unknown command [{cmd}]')
 
         # response = str(eval(request)) + '\n'
         # writer.write(response.encode('utf8'))
@@ -115,3 +115,13 @@ class Daemon(object):
 
             sys.exit(ttg.exit_code)
 
+
+def _parse_window_args(args) -> tuple[bool, str | None]:
+    """Parse '[<global_scope 0|1> [<session_name>]]' as sent by the client.
+
+    :raises ValueError: if global_scope is not 0/1
+    """
+    scope, _, session_name = args.partition(' ')
+    if scope not in ('', '0', '1'):
+        raise ValueError(scope)
+    return scope != '0', session_name or None
