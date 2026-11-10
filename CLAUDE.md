@@ -22,7 +22,7 @@ python -m build             # build sdist/wheel
 make -C docs html           # Sphinx docs (deps in docs/requirements.txt)
 ```
 
-Releases are automated. On pushes to `master`, Drone (`.drone.yml`) runs `zest.releaser fullrelease`, which bumps the version in `pyproject.toml` (the single source; `rft/version.py` reads it from the installed package's metadata, so an editable install reports the version from its last `pip install`), updates `CHANGELOG.md` and tags the release. The tag then triggers the build, the GitHub release and the PyPI publish. Don't hand-edit the version or changelog headings. `.github/workflows/build-release.yml` delegates to an external shared workflow.
+Releases are automated with GitHub Actions. `.github/workflows/build-release.yml` delegates to the shared `haridusministeerium/workflows` `py-build-publish-app.yml`. Every push gets build + `pytest`: the `test` extra is detected from `pyproject.toml` and installed. On `master` pushes it also runs `zest.releaser fullrelease`, and that zest run pushes its own release commits to `master`, so fetch/rebase before pushing. fullrelease bumps the version in `pyproject.toml` (the single source; `rft/version.py` reads it from the installed package's metadata, so an editable install reports the version from its last `pip install`), updates `CHANGELOG.md` and tags the release. The tag push (caught through the `create` event, since zest's commits carry `[skip ci]`) then triggers the build and the PyPI publish. Don't hand-edit the version or changelog headings.
 
 ## Architecture
 
