@@ -39,7 +39,7 @@ Raise `TerminateTaskGroup(exit_code, store_state)` (`exceptions.py`) to shut the
 - Async notifications (`%session-window-changed`, `%unlinked-window-add`, `%sessions-changed`, ...) go to `_single_cmd_to_processor`. Many of these handlers just re-run `list-windows`/`list-sessions` to stay in sync.
 - Commands are fire-and-forget. State updates arrive asynchronously, which is why `init()` and `Daemon.main` contain small `sleep`s.
 - Window and session names are interpolated raw into the JSON format strings, so names containing quotes can break `json.loads`.
-- `self.client` is the "main" tmux client: the first non-control-mode client. `_last_window` / `_last_session` are `deque(maxlen=2)` histories that drive rofi's preselection.
+- `self.client` is the "main" tmux client: `process_list_clients` overwrites it for each non-control-mode client, so it ends up as the *last* one listed (despite the code comment saying "first"). It isn't reset when no such client exists. `_last_window` / `_last_session` are `deque(maxlen=2)` histories that drive rofi's preselection.
 
 **RFT (`rft.py`):** this layer builds rofi menus (`python-rofi`) from `Tmux` getters, picks the preselected entry from the history and the WM visibility check, then calls `Tmux` switch/kill methods. Tmuxinator code and `kill_session` are leftovers from the libtmux era and don't work (they reference `self._libts`, `libtmux`, `self._cache`).
 
