@@ -112,7 +112,6 @@ def test_switch_session_without_sessions_shows_error(conf, tmux):
     rft._rofi.select.assert_not_called()
 
 
-@pytest.mark.xfail(strict=True, reason='bug: _rofi_tmux_session indexes cur_session even when it is None')
 def test_switch_session_without_main_client(conf, populated):
     populated.client = None
     rft = make_rft(conf, populated)

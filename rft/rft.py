@@ -141,7 +141,7 @@ class RFT(object):
         last_s = self._tmux.get_last_session()
         if is_tmux_win_visible and last_s and last_s['name'] in sessions_list:
             sel = sessions_list.index(last_s['name'])
-        elif cur_session['name'] in sessions_list:
+        elif cur_session and cur_session['name'] in sessions_list:
             sel = sessions_list.index(cur_session['name'])
         else:
             sel = 0
