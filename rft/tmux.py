@@ -64,8 +64,15 @@ KILL_WINDOW_CMD = """kill-window -t {0}"""
 #     %client-session-changed /dev/pts/14 $1 lean
 
 
+def _resolve(future, result) -> None:
+    if future is not None and not future.done():
+        future.set_result(result)
+
+
 class Tmux(object):
     """tmux client"""
+
+    START_TIMEOUT_S = 5
 
     def __init__(self, conf) -> None:
         """Constructor
@@ -78,7 +85,8 @@ class Tmux(object):
         self._current_session = None
         self.client = None   # client we assume corresponds to our main one
         self._tmux_proc = None
-        self._pending_blocks = deque()  # !marker (or None) per command sent, in send order
+        self._started = asyncio.Event()  # set once the control client process is running
+        self._pending_blocks = deque()  # (!marker or None, future) per command sent, in send order
         self._last_window = deque(maxlen=2)  # holds win id of previous tmux window
         self._last_session = deque(maxlen=2)  # holds session id of previous tmux session
         self.logger = logging.getLogger(__name__)
@@ -301,15 +309,20 @@ class Tmux(object):
 
 
     async def init(self):
-        if self._tmux_proc is None:
+        try:
+            await asyncio.wait_for(self._started.wait(), self.START_TIMEOUT_S)
+        except TimeoutError:
             self.logger.error('tmux control client has not been started, cannot init(); terminating...')
             raise TerminateTaskGroup(4)
-        await self._register_clients()
-        await self._register_sessions()
-        await self._register_windows()
 
+        responses = [await self._register_clients(),
+                     await self._register_sessions(),
+                     await self._register_windows()]
+        try:
+            await asyncio.wait_for(asyncio.gather(*responses), self.START_TIMEOUT_S)
+        except TimeoutError:
+            self.logger.warning('no response from tmux to initial queries, state may be incomplete')
 
-        await asyncio.sleep(0.15)  # allow state to be hydrated
         self._hydrate_state(self._conf.get('state', {}).get('tmux'))
         self._init_last_window_session()
 
@@ -339,6 +352,7 @@ class Tmux(object):
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
         )
+        self._started.set()
         await self.process_tmux_cc()
 
 
@@ -346,6 +360,7 @@ class Tmux(object):
         in_block = False
         current_cmd = None
         block_marker = None  # !marker of the command whose output block we're in
+        block_done = None  # future of the command whose output block we're in
         cmd_lines = []
         other_lines = []  # non-!marker output within a block, e.g. tmux error messages
         line = await self._tmux_proc.stdout.readline()
@@ -372,6 +387,7 @@ class Tmux(object):
                     # call processor even if output was empty, so stale state gets cleared:
                     if block_marker in self._block_cmd_to_processor:
                         self._block_cmd_to_processor[block_marker](cmd_lines)
+                    _resolve(block_done, True)
                     cmd_lines = []
                     other_lines = []
                     in_block = False
@@ -379,6 +395,7 @@ class Tmux(object):
                     # e.g. previous line would be 'no sessions' if server is not running
                     self.logger.error('%s received; tmux output: %s', line, ' / '.join(other_lines))
                     self.logger.debug('cmd-lines preceding error: %s', cmd_lines)
+                    _resolve(block_done, False)
                     cmd_lines = []  # just in case
                     other_lines = []
                     in_block = False
@@ -388,9 +405,9 @@ class Tmux(object):
                 in_block = True
                 # flags field is 1 for commands sent by us, 0 e.g. for the initial attach block:
                 if line.endswith(' 1') and self._pending_blocks:
-                    block_marker = self._pending_blocks.popleft()
+                    block_marker, block_done = self._pending_blocks.popleft()
                 else:
-                    block_marker = None
+                    block_marker, block_done = None, None
             elif current_cmd == '%exit':
                 self.logger.warning('%exit received, terminating...')
                 raise TerminateTaskGroup(3)
@@ -402,14 +419,20 @@ class Tmux(object):
         raise TerminateTaskGroup(3)
 
 
-    async def send_tmux_command(self, cmd):
+    async def send_tmux_command(self, cmd) -> asyncio.Future:
+        """Send a command to tmux.
+
+        Returns a future that resolves once tmux's response has been processed: to
+        True on success, False on %error. Never await it from within process_tmux_cc()
+        (i.e. from notification handlers), as that's what resolves it.
+        """
         if self._tmux_proc is None:
             self.logger.error('tmux control client has not been started, cannot send command; terminating...')
             raise TerminateTaskGroup(4)
 
-        # print(f'about to send_tmux_command [{cmd}]')
         m = MARKER_RGX.search(cmd)
-        self._pending_blocks.append(m.group(1) if m else None)
+        done = asyncio.get_running_loop().create_future()
+        self._pending_blocks.append((m.group(1) if m else None, done))
         command = f'{ cmd }\n'.encode()
         try:
             self._tmux_proc.stdin.write(command)
@@ -417,16 +440,17 @@ class Tmux(object):
         except (BrokenPipeError, ConnectionResetError):
             self.logger.warning('tmux control client went away, terminating...')
             raise TerminateTaskGroup(3)
+        return done
 
 
-    async def _register_clients(self) -> None:
-        await self.send_tmux_command(LIST_CLIENTS_CMD)
+    async def _register_clients(self) -> asyncio.Future:
+        return await self.send_tmux_command(LIST_CLIENTS_CMD)
 
-    async def _register_sessions(self) -> None:
-        await self.send_tmux_command(LIST_SESSIONS_CMD)
+    async def _register_sessions(self) -> asyncio.Future:
+        return await self.send_tmux_command(LIST_SESSIONS_CMD)
 
-    async def _register_windows(self) -> None:
-        await self.send_tmux_command(LIST_ALL_WINDOWS_CMD)
+    async def _register_windows(self) -> asyncio.Future:
+        return await self.send_tmux_command(LIST_ALL_WINDOWS_CMD)
 
 
     def get_sessions(self) -> list:

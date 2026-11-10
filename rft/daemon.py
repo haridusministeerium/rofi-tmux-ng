@@ -102,8 +102,7 @@ class Daemon(object):
                     asyncio.get_running_loop().add_signal_handler(getattr(signal, signame),
                                                                   lambda: tg.create_task(self._guarded(self.rft.switch_session())))
 
-                await asyncio.sleep(0.1)  # so tmux._tmux_proc is init'd & started prior to tmux init()
-                await self.tmux.init()
+                await self.tmux.init()  # waits for the control client to start
         # see also https://stackoverflow.com/a/79336487/1803648 for global exception handling
         except* TerminateTaskGroup as exc_group:
             ttg = exc_group.exceptions[0]

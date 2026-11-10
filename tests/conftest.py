@@ -29,9 +29,10 @@ class FakeProc:
         self.stdin = FakeStdin()
         self.stdout = asyncio.StreamReader()
 
-    def feed(self, lines):
+    def feed(self, lines, eof=True):
         self.stdout.feed_data(''.join(f'{line}\n' for line in lines).encode())
-        self.stdout.feed_eof()
+        if eof:
+            self.stdout.feed_eof()
 
 
 def block(*body, num=1, flags=1, end='%end'):

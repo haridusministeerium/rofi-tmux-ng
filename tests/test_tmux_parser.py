@@ -5,7 +5,7 @@ import logging
 import pytest
 
 from rft.exceptions import TerminateTaskGroup
-from rft.tmux import (LIST_ALL_WINDOWS_CMD, LIST_CLIENTS_CMD, LIST_SESSIONS_CMD,
+from rft.tmux import (LIST_ALL_WINDOWS_CMD, LIST_CLIENTS_CMD, LIST_SESSIONS_CMD, Tmux,
                       list_session_windows_cmd)
 
 from conftest import FakeProc, block, client_line, run_cc, session_line, window_line
@@ -108,7 +108,48 @@ def test_send_command_tracks_marker(tmux):
         await tmux.send_tmux_command('kill-window -t $0:@1')
         await tmux.send_tmux_command(list_session_windows_cmd('$0'))
     asyncio.run(go())
-    assert list(tmux._pending_blocks) == ['!list-clients', None, '!list-session-windows']
+    assert [m for m, _ in tmux._pending_blocks] == ['!list-clients', None, '!list-session-windows']
+
+
+def test_command_future_resolves_after_processing(tmux):
+    async def go():
+        proc = FakeProc()
+        tmux._tmux_proc = proc
+        ok = await tmux.send_tmux_command(LIST_SESSIONS_CMD)
+        failed = await tmux.send_tmux_command('list-windows -t nope')
+        parser = asyncio.create_task(tmux.process_tmux_cc())
+        proc.feed([*block(session_line('$0', 'main', '@0'), num=1),
+                   *block("can't find session: nope", end='%error', num=2)], eof=False)
+        results = await asyncio.wait_for(asyncio.gather(ok, failed), 1)
+        assert [s['name'] for s in tmux._sessions] == ['main']  # processed before resolving
+        parser.cancel()
+        return results
+    assert asyncio.run(go()) == [True, False]
+
+
+def test_init_awaits_initial_state(conf):
+    conf['state'] = {'tmux': {'last_window': ['@1'], 'last_session': []}}
+    t = Tmux(conf)
+
+    async def go():
+        proc = FakeProc()
+        t._tmux_proc = proc
+        t._started.set()
+        parser = asyncio.create_task(t.process_tmux_cc())
+        init = asyncio.create_task(t.init())
+        while len(proc.stdin.written) < 3:
+            await asyncio.sleep(0)
+        assert not init.done()  # waiting for tmux to respond
+        proc.feed([
+            *block(client_line('/dev/pts/1', 0, '$0'), num=1),
+            *block(session_line('$0', 'main', '@0'), num=2),
+            *block(window_line('@0', 'shell', '$0'), window_line('@1', 'logs', '$0'), num=3),
+        ], eof=False)
+        await asyncio.wait_for(init, 1)
+        parser.cancel()
+    asyncio.run(go())
+    # persisted history hydrated, then the current window/session appended:
+    assert t.get_state() == {'last_window': ['@1', '@0'], 'last_session': ['$0']}
 
 
 def test_send_command_without_proc_terminates(tmux):
@@ -127,7 +168,8 @@ def test_send_command_to_dead_proc_terminates(tmux):
     assert exc.value.exit_code == 3
 
 
-def test_init_without_proc_terminates(tmux):
+def test_init_without_proc_terminates(tmux, monkeypatch):
+    monkeypatch.setattr(tmux, 'START_TIMEOUT_S', 0.01)
     with pytest.raises(TerminateTaskGroup) as exc:
         asyncio.run(tmux.init())
     assert exc.value.exit_code == 4
