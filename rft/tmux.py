@@ -131,7 +131,7 @@ class Tmux(object):
         if not windows:
             return  # can't tell which session it was for
         session_id = windows[0]['session_id']
-        self._windows = [w for w in self._windows if w['session_id'] != session_id].extend(windows)
+        self._windows = [w for w in self._windows if w['session_id'] != session_id] + windows
 
 
     async def process_client_session_changed(self, line):
