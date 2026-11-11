@@ -110,6 +110,8 @@ class Daemon(object):
         # see also https://stackoverflow.com/a/79336487/1803648 for global exception handling
         except* TerminateTaskGroup as exc_group:
             ttg = exc_group.exceptions[0]
+            while isinstance(ttg, BaseExceptionGroup):  # nested groups, e.g. from inner TaskGroups
+                ttg = ttg.exceptions[0]
             self.logger.debug(f'TerminateTaskGroup caught, exiting with code {ttg.exit_code}, store_state={ttg.store_state}...')
             if ttg.store_state:
                 self.logger.debug('storing state...')

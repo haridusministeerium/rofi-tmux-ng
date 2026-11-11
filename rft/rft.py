@@ -67,15 +67,13 @@ class RFT(object):
 
     def _pprint_selection_s(self, session: Session | None) -> str | None:
         """Pretty-print rofi selection from session entity"""
-        if session:
-            w = self._tmux.get_window(session['active_window_id'])
+        if session and (w := self._tmux.get_window(session['active_window_id'])):
             return self._pprint_selection(session, w)
         return None
 
     def _pprint_selection_w(self, window: Window | None) -> str | None:
         """Pretty-print rofi selection from window entity"""
-        if window:
-            s = self._tmux.get_session(window['session_id'])
+        if window and (s := self._tmux.get_session(window['session_id'])):
             return self._pprint_selection(s, window)
         return None
 
@@ -113,7 +111,7 @@ class RFT(object):
                     return s
         return None
 
-    def _rofi_tmuxinator(self, rofi_msg: str, rofi_err: str) -> None:
+    async def _rofi_tmuxinator(self, rofi_msg: str, rofi_err: str) -> None:
         """Launch rofi for loading a tmuxinator project.
 
         :rofi_msg: rofi displayed message
@@ -122,10 +120,10 @@ class RFT(object):
         """
         projects = self._get_tmuxinator_projects()
         if not projects:
-            self._rofi.error(rofi_err)
+            await self._error(rofi_err)
             return
 
-        res, key = self._rofi.select(rofi_msg, projects, rofi_args=['-i'])
+        res, key = await self._select(rofi_msg, projects, rofi_args=['-i'])
         if key == 0 and res >= 0:
             out, err = subprocess.Popen(
                 "tmuxinator {}".format(projects[res]),
@@ -137,7 +135,7 @@ class RFT(object):
             if not (session := self._get_session_by_name(projects[res])):
                 return
             if self._wm:
-                self._wm.focus_tmux_window(self._cur_tmux_s)
+                await self._wm.focus_tmux_window(self._cur_tmux_s)
             try:
                 session.attach_session()
             except libtmux.exc.LibTmuxException as e:  # TODO: libtmux dependency is no more
@@ -146,9 +144,9 @@ class RFT(object):
             if self._cur_tmux_s:
                 self._cache['last_tmux_s'] = self._cur_tmux_s.name  # TODO: self._cache is no more
 
-    def load_tmuxinator(self) -> None:
+    async def load_tmuxinator(self) -> None:
         """Load tmuxinator project."""
-        self._rofi_tmuxinator(
+        await self._rofi_tmuxinator(
             rofi_msg='Tmuxinator project',
             rofi_err='There are no projects available')
 
@@ -222,9 +220,13 @@ class RFT(object):
         elif cur_session:
             windows = self._tmux.get_windows_for_session_id(cur_session['id'])
 
-        if not windows: return
+        # skip windows whose session we don't know (yet), e.g. state lagging behind a
+        # just-created session; keeps windows & windows_str index-aligned for rofi:
+        entries = [(w, label) for w in windows or [] if (label := self._pprint_selection_w(w))]
+        if not entries: return
 
-        windows_str = [self._pprint_selection_w(w) for w in windows]
+        windows = [w for w, _ in entries]
+        windows_str = [label for _, label in entries]
         is_tmux_win_visible = False
         cur_win = self._pprint_selection_s(cur_session)
         if self._wm:

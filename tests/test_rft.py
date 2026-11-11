@@ -69,6 +69,17 @@ def test_preselects_current_window_when_tmux_not_visible(conf, populated, wm):
     assert select_call(rft)[1] == 0  # main:0:shell
 
 
+def test_switch_window_with_unknown_current_window(conf, populated):
+    # e.g. state still catching up with a just-created window
+    populated.get_current_session()['active_window_id'] = '@99'
+    rft = make_rft(conf, populated, choice=2)
+    asyncio.run(rft.switch_window())
+    options, sel = select_call(rft)
+    assert options == ['main:0:shell', 'main:1:logs', 'work:0:web']
+    assert sel == 0
+    assert sent(populated) == ['switch-client -c /dev/pts/1 -t $1:@2']
+
+
 @pytest.mark.parametrize('choice, key', [(-1, 0), (0, 1)])
 def test_cancelled_selection_does_nothing(conf, populated, choice, key):
     rft = make_rft(conf, populated, choice=choice, key=key)
