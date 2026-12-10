@@ -1,4 +1,4 @@
-## 0.0.4 (unreleased)
+## 0.0.4 (2026-12-10)
 
 - implement kill session (`ks`)
 - don't block the daemon's event loop while a rofi menu is open

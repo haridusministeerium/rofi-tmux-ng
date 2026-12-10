@@ -1,6 +1,6 @@
 [project]
 name = "rofi-tmux-ng"
-version = "0.0.4.dev0"
+version = "0.0.4"
 description = "Manage tmux sessions & windows via Rofi"
 readme = "README.md"
 requires-python = ">=3.11"
